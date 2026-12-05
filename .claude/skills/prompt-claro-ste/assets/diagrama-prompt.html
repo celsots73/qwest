@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prompt Claro STE</title>
+<!--
+  Template da skill prompt-claro-ste.
+  Para reutilizar: troque <h1>, .lede e o conteúdo de cada <section class="node">.
+  Remova um nó inteiro se o bloco não existir no prompt. Não mexa nos tokens.
+-->
+<style>
+  :root {
+    --bg: #f7f5f0; --surface: #ffffff; --ink: #1d1d1b; --muted: #6b6860;
+    --line: #d9d4c7; --accent: #a8842c; --accent-soft: #f1e8d2;
+    --ok: #2f6b4f; --font: "Inter", system-ui, -apple-system, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #121212; --surface: #1c1c1c; --ink: #ecebe6; --muted: #9c998f;
+      --line: #34322d; --accent: #d4ad4f; --accent-soft: #2a2416; --ok: #6fbf95;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #121212; --surface: #1c1c1c; --ink: #ecebe6; --muted: #9c998f;
+    --line: #34322d; --accent: #d4ad4f; --accent-soft: #2a2416; --ok: #6fbf95;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.55 var(--font); }
+  main { max-width: 760px; margin: 0 auto; padding: 40px 16px 64px; }
+  h1 { font-size: 1.6rem; font-weight: 600; letter-spacing: -0.01em; margin: 0 0 6px; }
+  .lede { color: var(--muted); margin: 0 0 32px; }
+  .flow { position: relative; padding-left: 36px; }
+  .flow::before { content: ""; position: absolute; left: 13px; top: 8px; bottom: 8px; width: 2px; background: var(--line); }
+  .node { position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin-bottom: 14px; }
+  .node::before { content: attr(data-step); position: absolute; left: -36px; top: 12px; width: 28px; height: 28px; border-radius: 50%;
+    background: var(--accent-soft); color: var(--accent); border: 1px solid var(--accent); font-size: .8rem; font-weight: 600;
+    display: grid; place-items: center; }
+  .node h2 { font-size: .78rem; text-transform: uppercase; letter-spacing: .08em; color: var(--accent); margin: 0 0 6px; font-weight: 600; }
+  .node p, .node ol { margin: 0; }
+  .node ol { padding-left: 20px; }
+  .q { color: var(--muted); font-size: .85rem; margin-top: 6px !important; }
+  .score { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
+    border-top: 1px solid var(--line); margin-top: 28px; padding-top: 16px; color: var(--muted); font-size: .9rem; }
+  .score b { color: var(--ok); }
+  button { font: inherit; font-size: .85rem; background: var(--ink); color: var(--bg); border: 0; border-radius: 8px; padding: 8px 14px; cursor: pointer; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Indicadores de manutenção para a diretoria</h1>
+  <p class="lede">Prompt estruturado em 6 blocos · STE 80%</p>
+
+  <div class="flow" id="flow">
+    <section class="node" data-step="1">
+      <h2>Contexto</h2>
+      <p>Sou gestor de Facility Management. A diretoria decide o orçamento de manutenção na próxima reunião.</p>
+      <p class="q">Quem sou, para quem é, por que importa</p>
+    </section>
+    <section class="node" data-step="2">
+      <h2>Objetivo</h2>
+      <p>Mostrar onde a manutenção perde dinheiro e o que mudar primeiro.</p>
+      <p class="q">Qual resultado, em uma frase</p>
+    </section>
+    <section class="node" data-step="3">
+      <h2>Instruções</h2>
+      <ol>
+        <li>Leia a planilha de indicadores anexa.</li>
+        <li>Identifique os 3 indicadores com pior tendência nos últimos 6 meses.</li>
+        <li>Para cada um, estime o custo mensal da perda.</li>
+        <li>Proponha uma ação por indicador, com responsável e prazo.</li>
+      </ol>
+      <p class="q">Um passo por frase, no imperativo</p>
+    </section>
+    <section class="node" data-step="4">
+      <h2>Restrições</h2>
+      <p>Use só os dados da planilha. Se faltar dado, escreva [A CONFIRMAR] — a diretoria vai cobrar a origem de cada número.</p>
+      <p class="q">O que não fazer e o que fazer no lugar</p>
+    </section>
+    <section class="node" data-step="5">
+      <h2>Formato</h2>
+      <p>1 página, tabela com indicador | custo | ação | responsável | prazo, seguida de 3 linhas de conclusão.</p>
+      <p class="q">Forma exata da saída</p>
+    </section>
+    <section class="node" data-step="6">
+      <h2>Critério de qualidade</h2>
+      <p>Um diretor entende a decisão em 2 minutos.</p>
+      <p class="q">Como saber que ficou bom</p>
+    </section>
+  </div>
+
+  <div class="score">
+    <span>Checklist STE 80%: <b>9/10</b></span>
+    <button id="copy" type="button">Copiar prompt</button>
+  </div>
+</main>
+<script>
+  document.getElementById("copy").addEventListener("click", function (e) {
+    var text = Array.from(document.querySelectorAll(".node")).map(function (n) {
+      var title = n.querySelector("h2").textContent;
+      var list = n.querySelector("ol");
+      var body = list
+        ? Array.from(list.children).map(function (li, i) { return (i + 1) + ". " + li.textContent; }).join("\n")
+        : n.querySelector("p").textContent;
+      return title + ":\n" + body;
+    }).join("\n\n");
+    var btn = e.currentTarget;
+    function done(msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = "Copiar prompt"; }, 1600); }
+    try {
+      navigator.clipboard.writeText(text).then(function () { done("Copiado"); }, function () { done("Não foi possível copiar"); });
+    } catch (err) { done("Não foi possível copiar"); }
+  });
+</script>
+</body>
+</html>
