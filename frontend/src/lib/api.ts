@@ -2,7 +2,7 @@ import axios from 'axios';
 
 const api = axios.create({
   baseURL: process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api',
-  timeout: 15000,
+  timeout: 60000,
 });
 
 api.interceptors.request.use(config => {
@@ -49,6 +49,12 @@ export const sessionApi = {
   results: (id: string) => api.get(`/sessions/${id}/results`).then(r => r.data),
   list: () => api.get('/sessions').then(r => r.data),
   remove: (id: string) => api.delete(`/sessions/${id}`),
+};
+
+export const adminApi = {
+  users: () => api.get('/admin/users').then(r => r.data),
+  toggleUser: (id: string, isActive: boolean) =>
+    api.patch(`/admin/users/${id}`, { isActive }).then(r => r.data),
 };
 
 export const reportApi = {

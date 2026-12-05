@@ -54,6 +54,8 @@ export interface User {
   name: string;
   email: string;
   avatar?: string;
+  role?: 'ADMIN' | 'USER';
+  isActive?: boolean;
 }
 
 // Game events payload types

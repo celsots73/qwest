@@ -10,6 +10,7 @@ import sessionsRouter from './routes/sessions';
 import reportsRouter from './routes/reports';
 import importRouter from './routes/import';
 import selfpacedRouter from './routes/selfpaced';
+import adminRouter from './routes/admin';
 
 const app = express();
 const server = http.createServer(app);
@@ -25,6 +26,7 @@ app.use('/api/reports', reportsRouter);
 app.use('/api/import', importRouter);
 app.use('/api/selfpaced', selfpacedRouter);
 
+app.use('/api/admin', adminRouter);
 app.get('/health', (_req, res) => res.json({ ok: true, app: 'Qwest' }));
 
 setupSocket(server);

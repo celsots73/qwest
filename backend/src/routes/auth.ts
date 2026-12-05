@@ -32,10 +32,13 @@ router.post('/register', validate(registerSchema), async (req, res) => {
     const exists = await prisma.user.findUnique({ where: { email } });
     if (exists) return res.status(409).json({ error: 'Email already in use' });
 
+    const count = await prisma.user.count();
+    const isFirst = count === 0;
+
     const hash = await bcrypt.hash(password, 10);
     const user = await prisma.user.create({
-      data: { name, email, password: hash },
-      select: { id: true, name: true, email: true, avatar: true },
+      data: { name, email, password: hash, role: isFirst ? 'ADMIN' : 'USER', isActive: isFirst },
+      select: { id: true, name: true, email: true, avatar: true, role: true, isActive: true },
     });
 
     res.status(201).json({ token: signToken(user.id), user });
@@ -54,7 +57,7 @@ router.post('/login', validate(loginSchema), async (req, res) => {
     if (!valid) return res.status(401).json({ error: 'Invalid credentials' });
 
     const { password: _, ...safe } = user;
-    res.json({ token: signToken(user.id), user: safe });
+    res.json({ token: signToken(user.id), user: { ...safe, role: user.role, isActive: user.isActive } });
   } catch {
     res.status(500).json({ error: 'Login failed' });
   }
@@ -63,7 +66,7 @@ router.post('/login', validate(loginSchema), async (req, res) => {
 router.get('/me', requireAuth, async (req: AuthRequest, res) => {
   const user = await prisma.user.findUnique({
     where: { id: req.userId },
-    select: { id: true, name: true, email: true, avatar: true, createdAt: true },
+    select: { id: true, name: true, email: true, avatar: true, role: true, isActive: true, createdAt: true },
   });
   if (!user) return res.status(404).json({ error: 'User not found' });
   res.json(user);

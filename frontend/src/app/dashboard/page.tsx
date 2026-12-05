@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
 import toast from 'react-hot-toast';
-import { Plus, Play, Pencil, Trash2, Copy, LogOut, BarChart3 } from 'lucide-react';
+import { Plus, Play, Pencil, Trash2, Copy, LogOut, BarChart3, ShieldCheck } from 'lucide-react';
 import { useAuthStore } from '@/stores/authStore';
 import { quizApi, sessionApi } from '@/lib/api';
 import { Quiz } from '@/types';
@@ -60,6 +60,11 @@ export default function DashboardPage() {
         <Link href="/" className="text-2xl font-black text-brand-500">Qwest</Link>
         <div className="flex items-center gap-4">
           <span className="text-gray-400 text-sm hidden sm:block">Olá, {user.name}</span>
+          {user.role === 'ADMIN' && (
+            <Link href="/admin" className="text-brand-400 hover:text-brand-300 transition-colors" title="Painel Admin">
+              <ShieldCheck className="w-5 h-5" />
+            </Link>
+          )}
           <button onClick={() => { logout(); router.push('/'); }} className="text-gray-400 hover:text-white transition-colors">
             <LogOut className="w-5 h-5" />
           </button>
