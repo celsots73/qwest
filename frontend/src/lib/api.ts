@@ -49,6 +49,7 @@ export const sessionApi = {
   results: (id: string) => api.get(`/sessions/${id}/results`).then(r => r.data),
   list: () => api.get('/sessions').then(r => r.data),
   remove: (id: string) => api.delete(`/sessions/${id}`),
+  removeMany: (ids: string[]) => api.post('/sessions/bulk-delete', { ids }).then(r => r.data as { deleted: number }),
 };
 
 export const adminApi = {

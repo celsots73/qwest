@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { PrismaClient, QuestionType, Prisma } from '@prisma/client';
 import { requireAuth, AuthRequest } from '../middleware/auth';
 import { validate } from '../middleware/validate';
+import { roomManager } from '../socket/roomManager';
+import type { Server } from 'socket.io';
 
 const router = Router();
 const prisma = new PrismaClient();
@@ -112,7 +114,14 @@ router.delete('/:id', requireAuth, async (req: AuthRequest, res) => {
   const quiz = await prisma.quiz.findFirst({ where: { id: req.params.id, authorId: req.userId } });
   if (!quiz) return res.status(404).json({ error: 'Quiz not found' });
 
+  const sessions = await prisma.quizSession.findMany({ where: { quizId: req.params.id }, select: { pin: true } });
   await prisma.quizSession.deleteMany({ where: { quizId: req.params.id } });
+  const io = req.app.get('io') as Server | undefined;
+  for (const { pin } of sessions) {
+    if (!roomManager.get(pin)) continue;
+    io?.to(pin).emit('session:deleted');
+    roomManager.delete(pin);
+  }
   await prisma.quiz.delete({ where: { id: req.params.id } });
   res.status(204).send();
 });

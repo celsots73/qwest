@@ -7,8 +7,20 @@ import { calculateScore, isAnswerCorrect } from '../services/scoringService';
 const prisma = new PrismaClient();
 
 export function registerEvents(io: Server, socket: Socket) {
+  // Every handler runs inside try/catch: one failing DB call must not crash the whole server.
+  const on = (event: string, handler: (...args: any[]) => unknown) => {
+    socket.on(event, async (...args: any[]) => {
+      try {
+        await handler(...args);
+      } catch (err) {
+        console.error(`[ws] ${event} failed:`, err);
+        socket.emit('error', { msg: 'Erro ao processar a ação. Tente novamente.' });
+      }
+    });
+  };
+
   // ── SPECTATOR: joins room read-only ────────────────────────────────────
-  socket.on('spectator:join', async ({ pin }: { pin: string }) => {
+  on('spectator:join', async ({ pin }: { pin: string }) => {
     const room = roomManager.get(pin);
     if (!room) return socket.emit('error', { msg: 'Room not found' });
     socket.join(pin);
@@ -20,7 +32,7 @@ export function registerEvents(io: Server, socket: Socket) {
   });
 
   // ── HOST: creates room after PIN is issued ──────────────────────────────
-  socket.on('host:join', async ({ pin, maxParticipants }: { pin: string; maxParticipants?: number }) => {
+  on('host:join', async ({ pin, maxParticipants }: { pin: string; maxParticipants?: number }) => {
     const session = await getSessionByPin(pin);
     if (!session) return socket.emit('error', { msg: 'Session not found' });
 
@@ -30,12 +42,18 @@ export function registerEvents(io: Server, socket: Socket) {
   });
 
   // ── PARTICIPANT: enters with PIN + avatar ───────────────────────────────
-  socket.on('player:join', async ({ pin, nickname, avatar }: { pin: string; nickname: string; avatar: string }) => {
+  on('player:join', async ({ pin, nickname, avatar }: { pin: string; nickname: string; avatar: string }) => {
     const room = roomManager.get(pin);
     if (!room) return socket.emit('error', { msg: 'Room not found' });
     if (room.status !== 'waiting') return socket.emit('error', { msg: 'Game already started' });
     if (room.maxParticipants > 0 && room.totalParticipants >= room.maxParticipants) {
       return socket.emit('error', { msg: 'Room is full' });
+    }
+
+    const sessionExists = await prisma.quizSession.findUnique({ where: { id: room.sessionId }, select: { id: true } });
+    if (!sessionExists) {
+      roomManager.delete(pin);
+      return socket.emit('error', { msg: 'Room not found' });
     }
 
     const participant = await prisma.participant.create({
@@ -56,7 +74,7 @@ export function registerEvents(io: Server, socket: Socket) {
   });
 
   // ── HOST: starts the quiz ───────────────────────────────────────────────
-  socket.on('host:start', async ({ pin }: { pin: string }) => {
+  on('host:start', async ({ pin }: { pin: string }) => {
     const room = roomManager.get(pin);
     if (!room || room.hostSocketId !== socket.id) return;
 
@@ -78,7 +96,7 @@ export function registerEvents(io: Server, socket: Socket) {
   });
 
   // ── PARTICIPANT: submits answer ─────────────────────────────────────────
-  socket.on('player:answer', async ({ value }: { value: unknown }) => {
+  on('player:answer', async ({ value }: { value: unknown }) => {
     const { participantId, pin } = socket.data;
     if (!participantId || !pin) return;
 
@@ -179,7 +197,7 @@ export function registerEvents(io: Server, socket: Socket) {
   });
 
   // ── HOST: moves to next question ────────────────────────────────────────
-  socket.on('host:next', async ({ pin }: { pin: string }) => {
+  on('host:next', async ({ pin }: { pin: string }) => {
     const room = roomManager.get(pin);
     if (!room || room.hostSocketId !== socket.id) return;
 
@@ -214,13 +232,23 @@ export function registerEvents(io: Server, socket: Socket) {
   });
 
   // ── HOST: ends session early ────────────────────────────────────────────
-  socket.on('host:end', async ({ pin }: { pin: string }) => {
+  on('host:end', async ({ pin }: { pin: string }) => {
     const room = roomManager.get(pin);
     if (!room || room.hostSocketId !== socket.id) return;
     await prisma.quizSession.update({ where: { id: room.sessionId }, data: { status: 'FINISHED', endedAt: new Date() } });
     const finalLeaderboard = await getFullLeaderboard(room.sessionId);
     io.to(pin).emit('game:end', { leaderboard: finalLeaderboard });
     roomManager.update(pin, { status: 'finished' });
+  });
+
+  // ── HOST: starts a new game of the same quiz and takes players along ──
+  on('host:replay', async ({ pin, newPin }: { pin: string; newPin: string }) => {
+    const room = roomManager.get(pin);
+    if (!room || room.hostSocketId !== socket.id) return;
+    const next = await getSessionByPin(newPin);
+    const current = await prisma.quizSession.findUnique({ where: { id: room.sessionId }, select: { hostId: true } });
+    if (!next || !current || next.hostId !== current.hostId) return;
+    socket.to(pin).emit('game:replay', { pin: newPin });
   });
 
   // ── DISCONNECT ──────────────────────────────────────────────────────────

@@ -29,7 +29,7 @@ export default function PlayerGamePage() {
   const nickname = typeof window !== 'undefined' ? (sessionStorage.getItem('qwest_nickname') || 'Jogador') : 'Jogador';
   const avatar = typeof window !== 'undefined' ? (sessionStorage.getItem('qwest_avatar') || '🦊') : '🦊';
 
-  const { submitAnswer } = usePlayerSocket(pin, nickname, avatar, setSocketError);
+  const { submitAnswer } = usePlayerSocket(pin, nickname, avatar, setSocketError, newPin => router.replace(`/play/${newPin}`));
 
   const { remaining, pct } = useTimer(
     store.currentQuestion?.timeLimit ?? 30,

@@ -29,7 +29,11 @@ app.use('/api/selfpaced', selfpacedRouter);
 app.use('/api/admin', adminRouter);
 app.get('/health', (_req, res) => res.json({ ok: true, app: 'Qwest' }));
 
-setupSocket(server);
+const io = setupSocket(server);
+app.set('io', io);
+
+// Last line of defense: log instead of crashing every live game.
+process.on('unhandledRejection', err => console.error('[unhandledRejection]', err));
 
 const PORT = process.env.PORT || 4000;
 server.listen(PORT, () => console.log(`Qwest backend running on :${PORT}`));

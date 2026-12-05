@@ -15,6 +15,8 @@ export default function DashboardPage() {
   const { user, logout } = useAuthStore();
   const qc = useQueryClient();
   const [startConfig, setStartConfig] = useState<{ quizId: string; max: number } | null>(null);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [showAllSessions, setShowAllSessions] = useState(false);
 
   useEffect(() => { if (!user) router.replace('/login'); }, [user]);
 
@@ -32,7 +34,11 @@ export default function DashboardPage() {
 
   const deleteMutation = useMutation({
     mutationFn: quizApi.remove,
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['quizzes'] }); toast.success('Quiz excluído'); },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['quizzes'] });
+      qc.invalidateQueries({ queryKey: ['sessions'] }); // quiz sessions are removed with it
+      toast.success('Quiz excluído');
+    },
   });
 
   const duplicateMutation = useMutation({
@@ -40,9 +46,29 @@ export default function DashboardPage() {
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['quizzes'] }); toast.success('Quiz duplicado'); },
   });
 
+  const refreshAfterSessionDelete = () => {
+    qc.invalidateQueries({ queryKey: ['sessions'] });
+    qc.invalidateQueries({ queryKey: ['quizzes'] }); // keeps the "N sessões" counter right
+  };
+
   const deleteSessionMutation = useMutation({
     mutationFn: sessionApi.remove,
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['sessions'] }); toast.success('Sessão excluída'); },
+    onSuccess: (_d, id) => {
+      setSelected(prev => { const next = new Set(prev); next.delete(id); return next; });
+      refreshAfterSessionDelete();
+      toast.success('Sessão excluída');
+    },
+    onError: () => toast.error('Não foi possível excluir a sessão'),
+  });
+
+  const deleteSessionsMutation = useMutation({
+    mutationFn: sessionApi.removeMany,
+    onSuccess: ({ deleted }) => {
+      setSelected(new Set());
+      refreshAfterSessionDelete();
+      toast.success(`${deleted} ${deleted === 1 ? 'sessão excluída' : 'sessões excluídas'}`);
+    },
+    onError: () => toast.error('Não foi possível excluir as sessões'),
   });
 
   const startMutation = useMutation({
@@ -156,34 +182,88 @@ export default function DashboardPage() {
           ))}
         </div>
         {/* Recent sessions */}
-        {sessions.length > 0 && (
-          <div className="mt-12">
-            <h2 className="text-xl font-bold mb-4">Sessões recentes</h2>
-            <div className="space-y-2">
-              {sessions.slice(0, 5).map((s: any) => (
-                <div key={s.id} className="card flex items-center justify-between py-3">
-                  <div>
-                    <span className="font-medium text-sm">{s.quiz?.title || 'Quiz'}</span>
-                    <span className="text-xs text-gray-500 ml-3">PIN {s.pin} · {s.status}</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    {s.status === 'FINISHED' && (
-                      <Link href={`/dashboard/analytics?session=${s.id}`} className="btn-ghost py-1.5 px-3 text-xs flex items-center gap-1">
-                        <BarChart3 className="w-3.5 h-3.5" /> Análises
-                      </Link>
-                    )}
-                    <button
-                      onClick={() => { if (confirm('Excluir sessão?')) deleteSessionMutation.mutate(s.id); }}
-                      className="btn-ghost py-1.5 px-2 text-xs text-red-400 hover:text-red-300"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
+        {sessions.length > 0 && (() => {
+          const visible = showAllSessions ? sessions : sessions.slice(0, 5);
+          const visibleIds = visible.map((s: any) => s.id as string);
+          const allVisibleSelected = visibleIds.length > 0 && visibleIds.every((id: string) => selected.has(id));
+          const toggle = (id: string) => setSelected(prev => {
+            const next = new Set(prev);
+            if (next.has(id)) next.delete(id); else next.add(id);
+            return next;
+          });
+          const toggleAll = () => setSelected(prev => {
+            const next = new Set(prev);
+            visibleIds.forEach((id: string) => (allVisibleSelected ? next.delete(id) : next.add(id)));
+            return next;
+          });
+          return (
+            <div className="mt-12">
+              <div className="flex items-center justify-between mb-4 gap-3 flex-wrap">
+                <div className="flex items-center gap-3">
+                  <input
+                    type="checkbox"
+                    checked={allVisibleSelected}
+                    onChange={toggleAll}
+                    className="w-4 h-4 accent-brand-500 cursor-pointer"
+                    aria-label="Selecionar todas as sessões listadas"
+                  />
+                  <h2 className="text-xl font-bold">Sessões recentes</h2>
                 </div>
-              ))}
+                {selected.size > 0 && (
+                  <button
+                    onClick={() => {
+                      if (confirm(`Excluir ${selected.size} ${selected.size === 1 ? 'sessão' : 'sessões'}?`)) {
+                        deleteSessionsMutation.mutate([...selected]);
+                      }
+                    }}
+                    disabled={deleteSessionsMutation.isPending}
+                    className="btn-ghost py-1.5 px-3 text-sm text-red-400 hover:text-red-300 flex items-center gap-1"
+                  >
+                    <Trash2 className="w-4 h-4" /> Excluir selecionadas ({selected.size})
+                  </button>
+                )}
+              </div>
+              <div className="space-y-2">
+                {visible.map((s: any) => (
+                  <div key={s.id} className="card flex items-center justify-between py-3 gap-3">
+                    <label className="flex items-center gap-3 cursor-pointer min-w-0">
+                      <input
+                        type="checkbox"
+                        checked={selected.has(s.id)}
+                        onChange={() => toggle(s.id)}
+                        className="w-4 h-4 accent-brand-500"
+                      />
+                      <span className="font-medium text-sm truncate">{s.quiz?.title || 'Quiz'}</span>
+                      <span className="text-xs text-gray-500 whitespace-nowrap">PIN {s.pin} · {s.status}</span>
+                    </label>
+                    <div className="flex items-center gap-2">
+                      {s.status === 'FINISHED' && (
+                        <Link href={`/dashboard/analytics?session=${s.id}`} className="btn-ghost py-1.5 px-3 text-xs flex items-center gap-1">
+                          <BarChart3 className="w-3.5 h-3.5" /> Análises
+                        </Link>
+                      )}
+                      <button
+                        onClick={() => { if (confirm('Excluir sessão?')) deleteSessionMutation.mutate(s.id); }}
+                        className="btn-ghost py-1.5 px-2 text-xs text-red-400 hover:text-red-300"
+                        aria-label="Excluir sessão"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              {sessions.length > 5 && (
+                <button
+                  onClick={() => setShowAllSessions(v => !v)}
+                  className="mt-3 text-sm text-gray-400 hover:text-white transition-colors"
+                >
+                  {showAllSessions ? 'Mostrar menos' : `Mostrar todas (${sessions.length})`}
+                </button>
+              )}
             </div>
-          </div>
-        )}
+          );
+        })()}
       </main>
     </div>
   );
