@@ -1,13 +1,15 @@
 'use client';
-import { useSearchParams } from 'next/navigation';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useGameStore } from '@/stores/gameStore';
-import { useHostSocket } from '@/hooks/useSocket';
+import { useHostSocket, REPLAY_KEY } from '@/hooks/useSocket';
 import { useTimer } from '@/hooks/useTimer';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Users, ChevronRight, StopCircle, QrCode } from 'lucide-react';
 import Leaderboard from '@/components/game/Leaderboard';
 import Podium from '@/components/game/Podium';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
+import toast from 'react-hot-toast';
+import { sessionApi } from '@/lib/api';
 import Link from 'next/link';
 import { connectSocket } from '@/lib/socket';
 
@@ -16,14 +18,31 @@ export default function PresentPage() {
   const pin = sp.get('pin') || '';
   const maxParticipants = Number(sp.get('max') || '0');
   const store = useGameStore();
+  const { id: quizId } = useParams<{ id: string }>();
+  const router = useRouter();
   const { startQuiz, nextQuestion, endQuiz } = useHostSocket(pin, maxParticipants);
+  const [replaying, setReplaying] = useState(false);
+
+  // New session of the same quiz; players of this game are moved along automatically
+  const handleReplay = async () => {
+    setReplaying(true);
+    try {
+      const session = await sessionApi.create(quizId);
+      sessionStorage.setItem(REPLAY_KEY, pin);
+      router.replace(`/quiz/${quizId}/present?session=${session.id}&pin=${session.pin}&max=${maxParticipants}`);
+    } catch {
+      toast.error('Não foi possível criar a nova partida');
+    } finally {
+      setReplaying(false);
+    }
+  };
 
   const { remaining, pct } = useTimer(
     store.currentQuestion?.timeLimit ?? 30,
     () => {},
   );
 
-  if (store.phase === 'podium') return <Podium leaderboard={store.leaderboard} isHost />;
+  if (store.phase === 'podium') return <Podium leaderboard={store.leaderboard} isHost onReplay={handleReplay} replaying={replaying} />;
   if (store.phase === 'leaderboard') return (
     <div className="min-h-screen bg-gray-950 flex flex-col items-center justify-center p-6 gap-8">
       <h2 className="text-3xl font-black text-white">Ranking</h2>

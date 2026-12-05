@@ -5,9 +5,15 @@ import { Participant } from '@/types';
 import Link from 'next/link';
 import Confetti from './Confetti';
 
-interface Props { leaderboard: Participant[]; me?: Participant | null; isHost?: boolean; }
+interface Props {
+  leaderboard: Participant[];
+  me?: Participant | null;
+  isHost?: boolean;
+  onReplay?: () => void;
+  replaying?: boolean;
+}
 
-export default function Podium({ leaderboard, me, isHost }: Props) {
+export default function Podium({ leaderboard, me, isHost, onReplay, replaying }: Props) {
   const [show, setShow] = useState(false);
   useEffect(() => { const t = setTimeout(() => setShow(true), 500); return () => clearTimeout(t); }, []);
 
@@ -64,9 +70,20 @@ export default function Podium({ leaderboard, me, isHost }: Props) {
       </div>
 
       {isHost ? (
-        <Link href="/dashboard" className="btn-primary">Voltar ao Dashboard</Link>
+        <div className="flex flex-wrap gap-3 justify-center">
+          {onReplay && (
+            <button onClick={onReplay} disabled={replaying} className="btn-primary">
+              {replaying ? 'Criando...' : 'Jogar novamente'}
+            </button>
+          )}
+          <Link href="/quiz/new" className="btn-ghost">Novo quiz</Link>
+          <Link href="/dashboard" className="btn-ghost">Voltar ao Dashboard</Link>
+        </div>
       ) : (
-        <Link href="/play" className="btn-primary">Jogar novamente</Link>
+        <div className="flex flex-col items-center gap-3">
+          <p className="text-gray-400 text-sm text-center">Se o host iniciar uma nova partida, você entra automaticamente.</p>
+          <Link href="/play" className="btn-primary">Entrar em outro jogo</Link>
+        </div>
       )}
     </div>
   );

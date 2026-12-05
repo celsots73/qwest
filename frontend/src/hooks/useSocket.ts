@@ -3,12 +3,20 @@ import { useEffect } from 'react';
 import { connectSocket, disconnectSocket, getSocket } from '@/lib/socket';
 import { useGameStore } from '@/stores/gameStore';
 
+export const REPLAY_KEY = 'qwest_replay_from';
+
 export function useHostSocket(pin: string, maxParticipants = 0) {
   const store = useGameStore();
   const socket = connectSocket();
 
   useEffect(() => {
     store.reset();
+    // "Jogar novamente": once the new room exists, bring the previous game's players along
+    socket.once('host:joined', () => {
+      const from = sessionStorage.getItem(REPLAY_KEY);
+      sessionStorage.removeItem(REPLAY_KEY);
+      if (from && from !== pin) socket.emit('host:replay', { pin: from, newPin: pin });
+    });
     socket.emit('host:join', { pin, maxParticipants });
 
     socket.on('game:question', (data) => store.setQuestion(data));
@@ -23,6 +31,7 @@ export function useHostSocket(pin: string, maxParticipants = 0) {
       socket.off('game:end');
       socket.off('host:answer_count');
       socket.off('room:player_joined');
+      socket.off('host:joined');
     };
   }, [pin]);
 
@@ -33,7 +42,13 @@ export function useHostSocket(pin: string, maxParticipants = 0) {
   return { startQuiz, nextQuestion, endQuiz };
 }
 
-export function usePlayerSocket(pin: string, nickname: string, avatar: string, onError?: (msg: string) => void) {
+export function usePlayerSocket(
+  pin: string,
+  nickname: string,
+  avatar: string,
+  onError?: (msg: string) => void,
+  onReplay?: (newPin: string) => void,
+) {
   const store = useGameStore();
   const socket = connectSocket();
 
@@ -48,9 +63,11 @@ export function usePlayerSocket(pin: string, nickname: string, avatar: string, o
     socket.on('game:leaderboard', ({ leaderboard }) => store.setLeaderboard(leaderboard));
     socket.on('game:end', ({ leaderboard }) => { store.setLeaderboard(leaderboard); store.setPhase('podium'); });
     socket.on('error', ({ msg }: { msg: string }) => onError?.(msg));
+    socket.on('session:deleted', () => onError?.('Esta sessão foi excluída pelo host.'));
+    socket.on('game:replay', ({ pin: newPin }: { pin: string }) => onReplay?.(newPin));
 
     return () => {
-      ['player:joined', 'game:start', 'game:question', 'player:answer_result', 'game:leaderboard', 'game:end', 'error']
+      ['player:joined', 'game:start', 'game:question', 'player:answer_result', 'game:leaderboard', 'game:end', 'error', 'session:deleted', 'game:replay']
         .forEach(e => socket.off(e));
     };
   }, [pin]);
