@@ -5,6 +5,8 @@ import { useGameStore } from '@/stores/gameStore';
 
 export const REPLAY_KEY = 'qwest_replay_from';
 
+const FATAL_PLAYER_ERRORS = new Set(['Room not found', 'Room is full', 'Game already ended', 'Game already started']);
+
 export function useHostSocket(pin: string, maxParticipants = 0) {
   const store = useGameStore();
   const socket = connectSocket();
@@ -96,7 +98,13 @@ export function usePlayerSocket(
     socket.on('player:answer_result', (r) => store.setAnswerResult(r));
     socket.on('game:leaderboard', ({ leaderboard }) => store.setLeaderboard(leaderboard));
     socket.on('game:end', ({ leaderboard }) => { store.setLeaderboard(leaderboard); store.setPhase('podium'); });
-    socket.on('error', ({ msg }: { msg: string }) => onError?.(msg));
+    // Only errors that end the player's game take over the screen. Answer-time errors (the timer ran
+    // out a moment after the server closed the question, a double tap) used to show "Erro ao entrar"
+    // and kick the player out mid-game; now the player simply waits for the next question.
+    socket.on('error', ({ msg }: { msg: string }) => {
+      if (FATAL_PLAYER_ERRORS.has(msg)) onError?.(msg);
+      else console.warn('[qwest]', msg);
+    });
     socket.on('session:deleted', () => onError?.('Esta sessão foi excluída pelo host.'));
     socket.on('game:replay', ({ pin: newPin }: { pin: string }) => onReplay?.(newPin));
     socket.on('priority:state', (p) => store.setPriority(p));
