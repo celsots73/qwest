@@ -54,17 +54,16 @@ router.get('/quiz/:quizId/current', async (req, res) => {
   });
 
   // A room exists only while the presenter screen is open; DB rows alone may be abandoned sessions.
-  // With several open rooms, the newest one wins.
-  let started = false;
+  // The newest live room wins, started or not: latecomers join mid-game, and an abandoned
+  // older room (presenter tab closed) never holds the link once a new one is opened.
+  const io = req.app.get('io') as Server | undefined;
   for (const { pin } of sessions) {
     const room = roomManager.get(pin);
-    if (!room) continue;
-    if (room.status === 'waiting') {
-      return res.json({ state: 'open', pin, quiz: { title: quiz.title } });
-    }
-    if (room.status !== 'finished') started = true;
+    if (!room || room.status === 'finished') continue;
+    if (io && !io.sockets.sockets.has(room.hostSocketId)) continue;
+    return res.json({ state: 'open', pin, quiz: { title: quiz.title } });
   }
-  res.json({ state: started ? 'started' : 'not_started', quiz: { title: quiz.title } });
+  res.json({ state: 'not_started', quiz: { title: quiz.title } });
 });
 
 // Get session results (host only)

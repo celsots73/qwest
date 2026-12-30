@@ -129,7 +129,9 @@ export default function PlayerGamePage() {
     <div className="min-h-screen bg-gradient-to-br from-brand-900 via-gray-950 to-pink-950 flex flex-col items-center justify-center text-white text-center p-6">
       <div className="text-7xl mb-4">{avatar}</div>
       <h2 className="text-2xl font-bold mb-2">{nickname}</h2>
-      <p className="text-gray-300 mb-8">Aguardando o apresentador iniciar…</p>
+      <p className="text-gray-300 mb-8">
+        {store.joinedLate ? 'Você entrou! A partida já começou: você responde a partir da próxima pergunta.' : 'Aguardando o apresentador iniciar…'}
+      </p>
       <div className="w-10 h-10 border-4 border-brand-400 border-t-transparent rounded-full animate-spin" />
     </div>
   );

@@ -242,6 +242,15 @@ export function registerEvents(io: Server, socket: Socket) {
     } else {
       clearTimer(pin);
       roomManager.create(pin, session.id, socket.id, maxParticipants ?? 0);
+      // Same quiz opened again (second tab, reloaded slide button): players waiting in an older,
+      // not yet started room of this host move to the new one instead of being stranded there.
+      const older = await prisma.quizSession.findMany({
+        where: { quizId: session.quizId, hostId: session.hostId, status: 'WAITING', NOT: { id: session.id } },
+        select: { pin: true },
+      });
+      for (const o of older) {
+        if (roomManager.get(o.pin)?.status === 'waiting') io.to(o.pin).emit('game:replay', { pin });
+      }
     }
     socket.emit('host:joined', { session });
     const state = publicPriority(pin);
@@ -258,11 +267,13 @@ export function registerEvents(io: Server, socket: Socket) {
         socket.join(pin);
         socket.data.participantId = existing.id;
         socket.data.pin = pin;
-        socket.emit('player:joined', { participant: existing });
+        socket.emit('player:joined', { participant: existing, late: room.status !== 'waiting' });
         return;
       }
     }
-    if (room.status !== 'waiting') { socket.emit('error', { msg: 'Game already started' }); return; }
+    // Latecomers (online class: someone always arrives late or drops) join mid-game and answer
+    // from the next question on. Only a finished game refuses new players.
+    if (room.status === 'finished') { socket.emit('error', { msg: 'Game already ended' }); return; }
     if (room.maxParticipants > 0 && room.totalParticipants >= room.maxParticipants) {
       socket.emit('error', { msg: 'Room is full' }); return;
     }
@@ -277,7 +288,7 @@ export function registerEvents(io: Server, socket: Socket) {
     socket.data.participantId = participant.id;
     socket.data.pin = pin;
     roomManager.update(pin, { totalParticipants: room.totalParticipants + 1 });
-    socket.emit('player:joined', { participant });
+    socket.emit('player:joined', { participant, late: room.status !== 'waiting' });
     io.to(pin).emit('room:player_joined', { participant: { id: participant.id, nickname, avatar }, total: room.totalParticipants });
   });
 
