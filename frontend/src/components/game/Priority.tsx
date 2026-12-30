@@ -53,7 +53,7 @@ export function useCountdown(ms: number | null | undefined, key: unknown) {
 
 function MethodTag({ state }: { state: PriorityState }) {
   if (state.method === 'ia') return <span className="text-xs text-brand-300 flex items-center gap-1"><Sparkles className="w-3.5 h-3.5" /> Agrupado por IA, por sentido</span>;
-  const why = state.note === 'ia_falhou' ? ' (a IA não respondeu a tempo)' : '';
+  const why = state.note === 'ia_falhou' ? ' (a IA não respondeu a tempo)' : state.note === 'limite' ? ' (limite de uso da IA atingido)' : '';
   return <span className="text-xs text-gray-400">Agrupamento simples, por palavras em comum{why}</span>;
 }
 
@@ -253,6 +253,7 @@ export function PriorityIdeasInput({ onSubmit, onChange }: { onSubmit: (ideas: s
   return (
     <div className="flex flex-col gap-3 flex-1">
       <p className="text-gray-400 text-sm text-center">Escreva até 3 ideias curtas (palavras ou frases)</p>
+      <p className="text-amber-300/90 text-xs text-center">Não cite nomes de empresas, pessoas ou contratos: as ideias são organizadas por IA.</p>
       <div className="flex flex-wrap gap-2 justify-center">
         {ideas.map((idea, i) => (
           <motion.span key={idea + i} initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}

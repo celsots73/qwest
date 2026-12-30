@@ -12,7 +12,6 @@ export const MAX_THEMES = 8;
 const MAX_UNIQUE_ENTRIES = 200; // teto do que vai para a IA numa rodada
 const AI_TIMEOUT_MS = Number(process.env.PRIORITY_AI_TIMEOUT_MS || 20000);
 const AI_MAX_CALLS_PER_HOUR = Number(process.env.PRIORITY_AI_MAX_CALLS_PER_HOUR || 30);
-const AI_MODEL = process.env.PRIORITY_AI_MODEL || 'claude-opus-5-6';
 
 export interface Cluster {
   id: string;
@@ -126,15 +125,30 @@ export function simpleCluster(entries: string[]): Cluster[] {
 }
 
 // ── Agrupamento por IA ──────────────────────────────────────────────────────
+// Provedor escolhido pela chave gravada no servidor:
+//   GEMINI_API_KEY     -> Google Gemini (uso gratuito; padrão)
+//   ANTHROPIC_API_KEY  -> Claude (pago), usado só se não houver chave do Gemini
 
+const GEMINI_MODEL = process.env.PRIORITY_GEMINI_MODEL || 'gemini-3.5-flash-lite';
+const CLAUDE_MODEL = process.env.PRIORITY_AI_MODEL || 'claude-opus-5-6';
+const GEMINI_BASE_URL = (process.env.GEMINI_BASE_URL || 'https://generativelanguage.googleapis.com').replace(/\/$/, '');
+
+type Provider = 'gemini' | 'claude';
 const aiCalls: number[] = []; // horários das chamadas na última hora (limite de uso)
 
-function aiAvailable(): boolean {
-  if (!process.env.ANTHROPIC_API_KEY) return false;
+function provider(): Provider | null {
+  if (process.env.GEMINI_API_KEY) return 'gemini';
+  if (process.env.ANTHROPIC_API_KEY) return 'claude';
+  return null;
+}
+
+function underLimit(): boolean {
   const hourAgo = Date.now() - 3600_000;
   while (aiCalls.length && aiCalls[0] < hourAgo) aiCalls.shift();
   return aiCalls.length < AI_MAX_CALLS_PER_HOUR;
 }
+
+class RateLimitError extends Error {}
 
 const SYSTEM_PROMPT = [
   'Você ajuda um facilitador de aula ou workshop a organizar ideias de um grupo.',
@@ -169,83 +183,116 @@ const outputSchema = z.object({
   themes: z.array(z.object({ label: z.string(), items: z.array(z.number().int()) })),
 });
 
-let client: Anthropic | null = null;
-function getClient(): Anthropic {
-  if (!client) client = new Anthropic({ timeout: AI_TIMEOUT_MS, maxRetries: 1 });
-  return client;
-}
+type Item = { text: string; count: number };
 
-export async function aiCluster(entries: string[], questionText: string): Promise<Cluster[]> {
-  const items = tally(entries).slice(0, MAX_UNIQUE_ENTRIES);
-  if (items.length === 0) return [];
-  aiCalls.push(Date.now());
-
+function buildUserContent(items: Item[], questionText: string): string {
   const list = items.map((it, i) => ({ n: i, frase: it.text }));
-  const userContent = [
+  return [
     `Pergunta feita ao grupo: ${JSON.stringify(questionText.slice(0, 300))}`,
     '<frases_dos_participantes>',
     JSON.stringify(list),
     '</frases_dos_participantes>',
   ].join('\n');
+}
 
+async function callGemini(userContent: string, signal: AbortSignal): Promise<string> {
+  const res = await fetch(`${GEMINI_BASE_URL}/v1beta/models/${encodeURIComponent(GEMINI_MODEL)}:generateContent`, {
+    method: 'POST',
+    signal,
+    headers: { 'content-type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY! },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+      contents: [{ role: 'user', parts: [{ text: userContent }] }],
+      generationConfig: {
+        responseMimeType: 'application/json',
+        responseJsonSchema: OUTPUT_SCHEMA,
+        thinkingConfig: { thinkingLevel: 'LOW' },
+        maxOutputTokens: 8192,
+      },
+    }),
+  });
+  if (res.status === 429) throw new RateLimitError('gemini 429');
+  if (!res.ok) throw new Error(`gemini http ${res.status}`);
+  const data: any = await res.json();
+  const cand = data?.candidates?.[0];
+  if (!cand || cand.finishReason !== 'STOP') throw new Error(`gemini finish ${cand?.finishReason ?? data?.promptFeedback?.blockReason ?? 'none'}`);
+  return (cand.content?.parts ?? []).filter((p: any) => typeof p.text === 'string' && !p.thought).map((p: any) => p.text).join('');
+}
+
+let claude: Anthropic | null = null;
+async function callClaude(userContent: string, signal: AbortSignal): Promise<string> {
+  if (!claude) claude = new Anthropic({ timeout: AI_TIMEOUT_MS, maxRetries: 1 });
+  const response = await claude.beta.messages.create({
+    model: CLAUDE_MODEL,
+    max_tokens: 8000,
+    betas: ['server-side-fallback-2026-07-01'],
+    fallbacks: 'default',
+    output_config: { effort: 'low', format: { type: 'json_schema', schema: OUTPUT_SCHEMA } },
+    system: SYSTEM_PROMPT,
+    messages: [{ role: 'user', content: userContent }],
+  }, { signal });
+  if (response.stop_reason !== 'end_turn') throw new Error(`stop_reason ${response.stop_reason}`);
+  return response.content.map((b: any) => (b.type === 'text' ? b.text : '')).join('');
+}
+
+/** Converte a resposta da IA em temas, conferindo cada número. */
+export function themesFromAi(text: string, items: Item[]): Cluster[] {
+  const parsed = outputSchema.parse(JSON.parse(text));
+  const used = new Set<number>();
+  const clusters: Cluster[] = [];
+  for (const t of parsed.themes) {
+    const label = t.label.replace(/\s+/g, ' ').trim().slice(0, 40);
+    const idx = [...new Set(t.items)].filter(i => i >= 0 && i < items.length && !used.has(i));
+    if (!label || idx.length === 0) continue;
+    idx.forEach(i => used.add(i));
+    clusters.push({
+      id: '', label: capitalize(label),
+      members: idx.map(i => items[i].text),
+      count: idx.reduce((s, i) => s + items[i].count, 0),
+    });
+  }
+  // frases que a IA deixou de fora não somem: vão pelo agrupamento simples
+  const missing = items.filter((_, i) => !used.has(i));
+  if (missing.length) {
+    const extra = simpleCluster(missing.flatMap(m => Array(m.count).fill(m.text)));
+    for (const c of extra) {
+      const same = clusters.find(x => normalize(x.label) === normalize(c.label));
+      if (same) { same.members.push(...c.members); same.count += c.count; }
+      else clusters.push(c);
+    }
+  }
+  if (clusters.length === 0) throw new Error('empty result');
+  return finalize(clusters);
+}
+
+export async function aiCluster(entries: string[], questionText: string, which: Provider): Promise<Cluster[]> {
+  const items = tally(entries).slice(0, MAX_UNIQUE_ENTRIES);
+  if (items.length === 0) return [];
+  aiCalls.push(Date.now());
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), AI_TIMEOUT_MS);
   try {
-    const response = await getClient().beta.messages.create({
-      model: AI_MODEL,
-      max_tokens: 8000,
-      betas: ['server-side-fallback-2026-07-01'],
-      fallbacks: 'default',
-      output_config: { effort: 'low', format: { type: 'json_schema', schema: OUTPUT_SCHEMA } },
-      system: SYSTEM_PROMPT,
-      messages: [{ role: 'user', content: userContent }],
-    }, { signal: controller.signal });
-
-    if (response.stop_reason !== 'end_turn') throw new Error(`stop_reason ${response.stop_reason}`);
-    const text = response.content.map((b: any) => (b.type === 'text' ? b.text : '')).join('');
-    const parsed = outputSchema.parse(JSON.parse(text));
-
-    const used = new Set<number>();
-    const clusters: Cluster[] = [];
-    for (const t of parsed.themes) {
-      const label = t.label.replace(/\s+/g, ' ').trim().slice(0, 40);
-      const idx = t.items.filter(i => i >= 0 && i < items.length && !used.has(i));
-      if (!label || idx.length === 0) continue;
-      idx.forEach(i => used.add(i));
-      clusters.push({
-        id: '', label: capitalize(label),
-        members: idx.map(i => items[i].text),
-        count: idx.reduce((s, i) => s + items[i].count, 0),
-      });
-    }
-    // frases que a IA deixou de fora não somem: vão pelo agrupamento simples
-    const missing = items.filter((_, i) => !used.has(i));
-    if (missing.length) {
-      const extra = simpleCluster(missing.flatMap(m => Array(m.count).fill(m.text)));
-      for (const c of extra) {
-        const same = clusters.find(x => normalize(x.label) === normalize(c.label));
-        if (same) { same.members.push(...c.members); same.count += c.count; }
-        else clusters.push(c);
-      }
-    }
-    if (clusters.length === 0) throw new Error('empty result');
-    return finalize(clusters);
+    const userContent = buildUserContent(items, questionText);
+    const text = which === 'gemini'
+      ? await callGemini(userContent, controller.signal)
+      : await callClaude(userContent, controller.signal);
+    return themesFromAi(text, items);
   } finally {
     clearTimeout(timer);
   }
 }
 
-/** IA quando possível; se não houver chave, se falhar ou demorar, agrupamento simples. */
+/** IA quando possível; se não houver chave, se falhar, demorar ou bater o limite, agrupamento simples. */
 export async function clusterEntries(entries: string[], questionText: string): Promise<{ clusters: Cluster[]; method: ClusterMethod; note?: string }> {
-  if (aiAvailable()) {
-    try {
-      return { clusters: await aiCluster(entries, questionText), method: 'ia' };
-    } catch (error: any) {
-      console.error('[priority] IA indisponível, usando agrupamento simples:', error?.message || error);
-      return { clusters: simpleCluster(entries), method: 'simples', note: 'ia_falhou' };
-    }
+  const which = provider();
+  if (!which) return { clusters: simpleCluster(entries), method: 'simples', note: 'sem_chave' };
+  if (!underLimit()) return { clusters: simpleCluster(entries), method: 'simples', note: 'limite' };
+  try {
+    return { clusters: await aiCluster(entries, questionText, which), method: 'ia' };
+  } catch (error: any) {
+    console.error(`[priority] IA (${which}) indisponível, usando agrupamento simples:`, error?.message || error);
+    return { clusters: simpleCluster(entries), method: 'simples', note: error instanceof RateLimitError ? 'limite' : 'ia_falhou' };
   }
-  return { clusters: simpleCluster(entries), method: 'simples', note: process.env.ANTHROPIC_API_KEY ? 'limite' : 'sem_chave' };
 }
 
 // ── Utilidades ──────────────────────────────────────────────────────────────
