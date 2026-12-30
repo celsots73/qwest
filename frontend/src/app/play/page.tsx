@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
 import toast from 'react-hot-toast';
@@ -16,11 +16,11 @@ export default function PlayPage() {
   const [avatar, setAvatar] = useState(AVATARS[0]);
   const [isLoading, setIsLoading] = useState(false);
 
-  const checkPin = async () => {
-    if (pin.length !== 6) return toast.error('PIN deve ter 6 dígitos');
+  const checkPin = async (value: string = pin) => {
+    if (value.length !== 6) return toast.error('PIN deve ter 6 dígitos');
     setIsLoading(true);
     try {
-      await sessionApi.byPin(pin);
+      await sessionApi.byPin(value);
       setStep('avatar');
     } catch {
       toast.error('PIN inválido ou sessão não encontrada');
@@ -28,6 +28,16 @@ export default function PlayPage() {
       setIsLoading(false);
     }
   };
+
+  // Prefill from ?pin=123456 (QR code on the presenter's slide) and skip straight to the avatar step
+  useEffect(() => {
+    const fromUrl = (new URLSearchParams(window.location.search).get('pin') || '').replace(/\D/g, '').slice(0, 6);
+    if (fromUrl.length === 6) {
+      setPin(fromUrl);
+      checkPin(fromUrl);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const enterGame = () => {
     if (!nickname.trim()) return toast.error('Escolha um apelido');
@@ -66,7 +76,7 @@ export default function PlayPage() {
                 autoFocus
               />
               <p className="text-center text-xs text-gray-600">Digite o PIN de 6 dígitos do quiz</p>
-              <button onClick={checkPin} disabled={isLoading || pin.length !== 6} className="btn-primary w-full py-4 text-base inline-flex items-center justify-center gap-2">
+              <button onClick={() => checkPin()} disabled={isLoading || pin.length !== 6} className="btn-primary w-full py-4 text-base inline-flex items-center justify-center gap-2">
                 {isLoading ? 'Verificando…' : (<>Continuar <ArrowRight className="w-4 h-4" /></>)}
               </button>
             </motion.div>
