@@ -1,7 +1,7 @@
 import { create } from 'zustand';
-import { GameQuestion, AnswerResult, Participant } from '@/types';
+import { GameQuestion, AnswerResult, Participant, PriorityState } from '@/types';
 
-type GamePhase = 'idle' | 'waiting' | 'question' | 'answer-result' | 'leaderboard' | 'podium';
+type GamePhase = 'idle' | 'waiting' | 'question' | 'answer-result' | 'priority' | 'leaderboard' | 'podium';
 
 interface GameState {
   phase: GamePhase;
@@ -11,6 +11,10 @@ interface GameState {
   myParticipant: Participant | null;
   totalParticipants: number;
   answerCount: number; // for host
+  wordFrequency: Record<string, number>;
+  priority: PriorityState | null;
+  priorityVoted: string[] | null;
+  priorityVoters: number | null;
 
   setPhase: (p: GamePhase) => void;
   setQuestion: (q: GameQuestion) => void;
@@ -19,6 +23,10 @@ interface GameState {
   setMyParticipant: (p: Participant) => void;
   setTotalParticipants: (n: number) => void;
   setAnswerCount: (n: number, total: number) => void;
+  setWordFrequency: (f: Record<string, number>) => void;
+  setPriority: (p: PriorityState) => void;
+  setPriorityVoted: (ids: string[]) => void;
+  setPriorityVoters: (n: number) => void;
   reset: () => void;
 }
 
@@ -30,13 +38,26 @@ export const useGameStore = create<GameState>((set) => ({
   myParticipant: null,
   totalParticipants: 0,
   answerCount: 0,
+  wordFrequency: {},
+  priority: null,
+  priorityVoted: null,
+  priorityVoters: null,
 
   setPhase: (phase) => set({ phase }),
-  setQuestion: (q) => set({ currentQuestion: q, phase: 'question', answerResult: null }),
+  setQuestion: (q) => set({ currentQuestion: q, phase: 'question', answerResult: null, wordFrequency: {}, priority: null, priorityVoted: null, priorityVoters: null }),
   setAnswerResult: (r) => set({ answerResult: r, phase: 'answer-result' }),
   setLeaderboard: (l) => set({ leaderboard: l, phase: 'leaderboard' }),
   setMyParticipant: (p) => set({ myParticipant: p }),
   setTotalParticipants: (n) => set({ totalParticipants: n }),
   setAnswerCount: (n, total) => set({ answerCount: n, totalParticipants: total }),
-  reset: () => set({ phase: 'idle', currentQuestion: null, answerResult: null, leaderboard: [], myParticipant: null, answerCount: 0 }),
+  setWordFrequency: (wordFrequency) => set({ wordFrequency }),
+  setPriority: (p) => set(s => ({
+    priority: p,
+    phase: 'priority',
+    priorityVoters: p.voters,
+    priorityVoted: s.priority?.questionId === p.questionId ? s.priorityVoted : null,
+  })),
+  setPriorityVoted: (ids) => set({ priorityVoted: ids }),
+  setPriorityVoters: (n) => set({ priorityVoters: n }),
+  reset: () => set({ phase: 'idle', currentQuestion: null, answerResult: null, leaderboard: [], myParticipant: null, answerCount: 0, wordFrequency: {}, priority: null, priorityVoted: null, priorityVoters: null }),
 }));

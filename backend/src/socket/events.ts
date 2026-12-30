@@ -1,8 +1,9 @@
 import { Server, Socket } from 'socket.io';
 import { PrismaClient } from '@prisma/client';
-import { roomManager } from './roomManager';
+import { roomManager, PriorityState } from './roomManager';
 import { getSessionByPin, getLeaderboard, getFullLeaderboard } from '../services/sessionService';
 import { calculateScore, isAnswerCorrect } from '../services/scoringService';
+import { clusterEntries, sanitizeEntries, sanitizeEditedClusters, tally } from '../services/priorityService';
 
 const prisma = new PrismaClient();
 const queues = new Map<string, Promise<void>>();
@@ -23,7 +24,7 @@ function clearTimer(pin: string) {
 }
 
 function isPoll(question: any): boolean {
-  return question.type === 'OPEN_TEXT' || question.type === 'SLIDER' ||
+  return question.type === 'OPEN_TEXT' || question.type === 'SLIDER' || question.type === 'PRIORITY' ||
     (question.type === 'MULTIPLE_CHOICE' && !(question.options as any[]).some(o => o.isCorrect));
 }
 
@@ -42,6 +43,150 @@ async function closeQuestion(io: Server, pin: string) {
   }
   roomManager.update(pin, { status: 'between' });
   io.to(pin).emit('game:question_closed', { index: room.currentQ, questionId: question.id });
+  if (question.type === 'PRIORITY') startPriority(io, pin, question);
+}
+
+// ── PRIORITY: nuvem -> agrupamento -> votação -> ranking ────────────────────
+
+const REVIEW_MS = Number(process.env.PRIORITY_REVIEW_SECONDS || 15) * 1000;
+const VOTE_MS = Number(process.env.PRIORITY_VOTE_SECONDS || 60) * 1000;
+const MAX_VOTES = 3;
+const priorityTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+function clearPriorityTimer(pin: string) {
+  const t = priorityTimers.get(pin);
+  if (t) clearTimeout(t);
+  priorityTimers.delete(pin);
+}
+
+function stopPriority(pin: string) {
+  clearPriorityTimer(pin);
+  roomManager.update(pin, { priority: undefined });
+}
+
+function ranking(p: PriorityState) {
+  const counts: Record<string, number> = {};
+  for (const ids of Object.values(p.votes)) for (const id of ids) counts[id] = (counts[id] || 0) + 1;
+  return p.clusters
+    .map(c => ({ ...c, votes: counts[c.id] || 0 }))
+    .sort((a, b) => b.votes - a.votes || b.count - a.count);
+}
+
+/** O que todos podem ver: nunca inclui quem enviou ou quem votou em quê. */
+function publicPriority(pin: string) {
+  const room = roomManager.get(pin);
+  const p = room?.priority;
+  if (!room || !p) return null;
+  const now = Date.now();
+  return {
+    questionId: p.questionId,
+    stage: p.stage,
+    method: p.method,
+    note: p.note ?? null,
+    maxVotes: MAX_VOTES,
+    clusters: p.stage === 'result' ? ranking(p) : p.clusters,
+    reviewMs: p.stage === 'review' && p.reviewEndsAt ? Math.max(0, p.reviewEndsAt - now) : null,
+    voteMs: p.stage === 'voting' && p.voteEndsAt ? Math.max(0, p.voteEndsAt - now) : null,
+    voters: Object.keys(p.votes).length,
+    total: room.totalParticipants,
+  };
+}
+
+function emitPriority(io: Server, pin: string) {
+  const state = publicPriority(pin);
+  if (state) io.to(pin).emit('priority:state', state);
+}
+
+function startPriority(io: Server, pin: string, question: any) {
+  const room = roomManager.get(pin);
+  if (!room) return;
+  clearPriorityTimer(pin);
+  const token = Date.now() + Math.random();
+  const sessionId = room.sessionId;
+  roomManager.update(pin, {
+    priority: { questionId: question.id, stage: 'clustering', clusters: [], method: 'simples', votes: {}, token },
+  });
+  emitPriority(io, pin);
+
+  void (async () => {
+    const answers = await prisma.answer.findMany({
+      where: { questionId: question.id, participant: { sessionId } },
+      select: { value: true }, // só o texto: nome e apelido nunca saem daqui
+    });
+    const entries = answers.flatMap(a => sanitizeEntries(a.value));
+    const result = entries.length
+      ? await clusterEntries(entries, question.text)
+      : { clusters: [], method: 'simples' as const, note: 'vazio' };
+    await enqueue(pin, async () => {
+      const current = roomManager.get(pin);
+      if (!current?.priority || current.priority.token !== token || current.priority.stage !== 'clustering') return;
+      const p = current.priority;
+      p.clusters = result.clusters;
+      p.method = result.method;
+      p.note = result.note;
+      if (p.clusters.length < 2) {
+        // nada para votar: mostra direto o que veio
+        p.stage = 'result';
+        await savePriority(pin);
+      } else {
+        p.stage = 'review';
+        p.reviewEndsAt = Date.now() + REVIEW_MS;
+        priorityTimers.set(pin, setTimeout(() => {
+          void enqueue(pin, () => openVote(io, pin, token)).catch(e => console.error('[priority] auto open failed', e));
+        }, REVIEW_MS));
+      }
+      emitPriority(io, pin);
+    });
+  })().catch(error => {
+    console.error('[priority] clustering failed', error);
+  });
+}
+
+async function openVote(io: Server, pin: string, token: number, edited?: unknown) {
+  const room = roomManager.get(pin);
+  const p = room?.priority;
+  if (!p || p.token !== token || p.stage !== 'review') return;
+  if (edited !== undefined) {
+    const clusters = sanitizeEditedClusters(edited);
+    if (clusters) p.clusters = clusters;
+  }
+  clearPriorityTimer(pin);
+  p.stage = 'voting';
+  p.reviewEndsAt = undefined;
+  p.voteEndsAt = Date.now() + VOTE_MS;
+  priorityTimers.set(pin, setTimeout(() => {
+    void enqueue(pin, () => closeVote(io, pin, token)).catch(e => console.error('[priority] auto close failed', e));
+  }, VOTE_MS));
+  emitPriority(io, pin);
+}
+
+async function closeVote(io: Server, pin: string, token: number) {
+  const room = roomManager.get(pin);
+  const p = room?.priority;
+  if (!p || p.token !== token || p.stage !== 'voting') return;
+  clearPriorityTimer(pin);
+  p.stage = 'result';
+  p.voteEndsAt = undefined;
+  await savePriority(pin);
+  emitPriority(io, pin);
+}
+
+async function savePriority(pin: string) {
+  const room = roomManager.get(pin);
+  const p = room?.priority;
+  if (!room || !p) return;
+  const clusters = ranking(p);
+  const data = { method: p.method, clusters: clusters as any, totalVoters: Object.keys(p.votes).length };
+  try {
+    await prisma.priorityRound.upsert({
+      where: { sessionId_questionId: { sessionId: room.sessionId, questionId: p.questionId } },
+      create: { sessionId: room.sessionId, questionId: p.questionId, ...data },
+      update: data,
+    });
+  } catch (error) {
+    // salvar o histórico não pode travar a aula
+    console.error('[priority] could not save round', error);
+  }
 }
 
 function armTimer(io: Server, pin: string, timeLimit: number) {
@@ -99,6 +244,8 @@ export function registerEvents(io: Server, socket: Socket) {
       roomManager.create(pin, session.id, socket.id, maxParticipants ?? 0);
     }
     socket.emit('host:joined', { session });
+    const state = publicPriority(pin);
+    if (state) socket.emit('priority:state', state);
   });
 
   onRoom('player:join', async ({ pin, nickname, avatar }) => {
@@ -136,7 +283,8 @@ export function registerEvents(io: Server, socket: Socket) {
     io.to(pin).emit('game:question', { index: 0, total: session.quiz.questions.length, question: stripCorrectAnswers(question), timeLimit: question.timeLimit });
   });
 
-  onRoom('player:answer', async ({ value }, receivedAt) => {
+  onRoom('player:answer', async (data, receivedAt) => {
+    let value = data?.value;
     const { participantId, pin } = socket.data;
     if (!participantId || !pin) return;
     const room = roomManager.get(pin);
@@ -154,6 +302,10 @@ export function registerEvents(io: Server, socket: Socket) {
     if (!participant || participant.sessionId !== room.sessionId) return;
     const previous = await prisma.answer.findUnique({ where: { participantId_questionId: { participantId, questionId: question.id } } });
     if (previous) { socket.emit('error', { msg: 'Answer already submitted' }); return; }
+    if (question.type === 'PRIORITY') {
+      value = sanitizeEntries(value);
+      if ((value as string[]).length === 0) { socket.emit('error', { msg: 'Empty answer' }); return; }
+    }
     const correctResult = isAnswerCorrect(question.type, value, question.options as any);
     const poll = correctResult === null;
     const correct = correctResult === true;
@@ -182,6 +334,10 @@ export function registerEvents(io: Server, socket: Socket) {
         const freq: Record<string, number> = {};
         for (const a of answers) { const word = String(a.value ?? '').toLowerCase().trim(); if (word) freq[word] = (freq[word] || 0) + 1; }
         io.to(pin).emit('room:vote_update', { ...base, wordFrequency: freq });
+      } else if (question.type === 'PRIORITY') {
+        const freq: Record<string, number> = {};
+        for (const it of tally(answers.flatMap(a => sanitizeEntries(a.value)))) freq[it.text.toLowerCase()] = it.count;
+        io.to(pin).emit('room:vote_update', { ...base, wordFrequency: freq });
       } else if (question.type === 'SLIDER') {
         const vals = answers.map(a => Number(a.value)).filter(v => !isNaN(v));
         io.to(pin).emit('room:vote_update', { ...base, totalAnswers: vals.length, avg: vals.length ? Math.round(vals.reduce((s, v) => s + v, 0) / vals.length) : 0, min: vals.length ? Math.min(...vals) : 0, max: vals.length ? Math.max(...vals) : 0 });
@@ -197,6 +353,11 @@ export function registerEvents(io: Server, socket: Socket) {
     if (!room || room.hostSocketId !== socket.id || (room.status !== 'active' && room.status !== 'between')) return;
     const session = await getSessionByPin(pin);
     if (!session) return;
+    if (room.status === 'active' && session.quiz.questions[room.currentQ]?.type === 'PRIORITY') {
+      await closeQuestion(io, pin); // fecha a nuvem e começa o agrupamento; não avança ainda
+      return;
+    }
+    stopPriority(pin);
     await closeQuestion(io, pin);
     io.to(pin).emit('game:leaderboard', { leaderboard: await getLeaderboard(room.sessionId) });
     const nextIndex = room.currentQ + 1;
@@ -214,10 +375,53 @@ export function registerEvents(io: Server, socket: Socket) {
     io.to(pin).emit('game:question', { index: nextIndex, total: session.quiz.questions.length, question: stripCorrectAnswers(question), timeLimit: question.timeLimit });
   });
 
+  // ── PRIORITY: controles do apresentador e voto dos participantes ──
+  onRoom('host:priority_hold', async ({ pin }) => {
+    const room = roomManager.get(pin);
+    const p = room?.priority;
+    if (!room || room.hostSocketId !== socket.id || !p || p.stage !== 'review') return;
+    clearPriorityTimer(pin);
+    p.reviewEndsAt = undefined; // pausa a abertura automática enquanto ele ajusta
+    emitPriority(io, pin);
+  });
+
+  onRoom('host:priority_open', async ({ pin, clusters }) => {
+    const room = roomManager.get(pin);
+    const p = room?.priority;
+    if (!room || room.hostSocketId !== socket.id || !p) return;
+    await openVote(io, pin, p.token, clusters);
+  });
+
+  onRoom('host:priority_close', async ({ pin }) => {
+    const room = roomManager.get(pin);
+    const p = room?.priority;
+    if (!room || room.hostSocketId !== socket.id || !p) return;
+    await closeVote(io, pin, p.token);
+  });
+
+  onRoom('player:priority_vote', async ({ ids }) => {
+    const { participantId, pin } = socket.data;
+    if (!participantId || !pin) return;
+    const room = roomManager.get(pin);
+    const p = room?.priority;
+    if (!room || !p || p.stage !== 'voting') { socket.emit('error', { msg: 'Voting is closed' }); return; }
+    if (p.votes[participantId]) { socket.emit('error', { msg: 'Vote already submitted' }); return; }
+    const valid = new Set(p.clusters.map(c => c.id));
+    const chosen = [...new Set(Array.isArray(ids) ? ids.filter((id: unknown) => typeof id === 'string' && valid.has(id)) : [])].slice(0, MAX_VOTES) as string[];
+    if (chosen.length === 0) { socket.emit('error', { msg: 'Choose at least one option' }); return; }
+    p.votes[participantId] = chosen;
+    socket.emit('priority:voted', { ids: chosen });
+    const voters = Object.keys(p.votes).length;
+    io.to(pin).emit('priority:voters', { voters, total: room.totalParticipants });
+    if (voters >= room.totalParticipants) await closeVote(io, pin, p.token); // todos votaram
+  }, true);
+
   onRoom('host:end', async ({ pin }) => {
     const room = roomManager.get(pin);
     if (!room || room.hostSocketId !== socket.id || room.status === 'finished') return;
+    stopPriority(pin);
     await closeQuestion(io, pin);
+    stopPriority(pin);
     await prisma.quizSession.update({ where: { id: room.sessionId }, data: { status: 'FINISHED', endedAt: new Date() } });
     clearTimer(pin);
     roomManager.update(pin, { status: 'finished' });

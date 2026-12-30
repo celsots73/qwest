@@ -12,6 +12,7 @@ import toast from 'react-hot-toast';
 import { sessionApi } from '@/lib/api';
 import Link from 'next/link';
 import { connectSocket } from '@/lib/socket';
+import { WordCloud, PriorityHostView } from '@/components/game/Priority';
 
 export default function PresentPage() {
   const sp = useSearchParams();
@@ -20,7 +21,7 @@ export default function PresentPage() {
   const store = useGameStore();
   const { id: quizId } = useParams<{ id: string }>();
   const router = useRouter();
-  const { startQuiz, nextQuestion, endQuiz } = useHostSocket(pin, maxParticipants);
+  const { startQuiz, nextQuestion, endQuiz, priorityHold, priorityOpen, priorityClose } = useHostSocket(pin, maxParticipants);
   const [replaying, setReplaying] = useState(false);
 
   // New session of the same quiz; players of this game are moved along automatically
@@ -79,9 +80,35 @@ export default function PresentPage() {
     </div>
   );
 
+  // Prioridades: temas, votação e ranking
+  if (store.phase === 'priority' && store.priority) return (
+    <div className="min-h-screen bg-gray-950 text-white flex flex-col">
+      <div className="flex items-center justify-between px-6 py-4 border-b border-white/10 text-sm text-gray-400">
+        <span>🎯 Prioridades · {store.currentQuestion?.question.text}</span>
+        <Link href={`/live/${pin}`} target="_blank" className="hover:text-brand-400 text-xs">📺 Ao vivo</Link>
+      </div>
+      <div className="flex-1 flex flex-col items-center justify-center p-6 md:p-10">
+        <PriorityHostView
+          state={store.priority}
+          voters={store.priorityVoters ?? undefined}
+          onHold={priorityHold}
+          onOpen={priorityOpen}
+          onClose={priorityClose}
+          onNext={nextQuestion}
+        />
+      </div>
+      <div className="flex justify-start px-6 py-4 border-t border-white/10">
+        <button onClick={() => endQuiz()} className="flex items-center gap-2 text-gray-500 hover:text-red-400 transition-colors text-sm">
+          <StopCircle className="w-4 h-4" /> Encerrar
+        </button>
+      </div>
+    </div>
+  );
+
   // Active question
   if (store.phase === 'question' && store.currentQuestion) {
     const q = store.currentQuestion;
+    const isPriority = q.question.type === 'PRIORITY';
     return (
       <div className="min-h-screen bg-gray-950 text-white flex flex-col">
         {/* Progress bar */}
@@ -110,7 +137,13 @@ export default function PresentPage() {
             {q.question.text}
           </h2>
 
-          {/* Options grid */}
+          {isPriority ? (
+            <div className="w-full">
+              <p className="text-center text-gray-400 mb-2">Envie até 3 ideias curtas pelo celular</p>
+              <WordCloud freq={store.wordFrequency} big />
+            </div>
+          ) : (
+          /* Options grid */
           <div className="grid grid-cols-2 gap-4 w-full max-w-3xl">
             {q.question.options.map((opt, i) => (
               <div key={opt.id} className={`opt-${i} rounded-2xl p-5 text-center font-bold text-lg text-white shadow-lg`}>
@@ -118,6 +151,7 @@ export default function PresentPage() {
               </div>
             ))}
           </div>
+          )}
         </div>
 
         {/* Controls */}
@@ -129,7 +163,7 @@ export default function PresentPage() {
             📺 Ao vivo
           </Link>
           <button onClick={nextQuestion} className="btn-primary flex items-center gap-2">
-            Avançar <ChevronRight className="w-4 h-4" />
+            {isPriority ? 'Fechar e agrupar ideias' : 'Avançar'} <ChevronRight className="w-4 h-4" />
           </button>
         </div>
       </div>

@@ -3,11 +3,13 @@ import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
 import { connectSocket } from '@/lib/socket';
+import { PriorityHostView, WordCloud as IdeaCloud } from '@/components/game/Priority';
+import type { PriorityState } from '@/types';
 
-type Phase = 'lobby' | 'question' | 'leaderboard' | 'podium';
+type Phase = 'lobby' | 'question' | 'priority' | 'leaderboard' | 'podium';
 
 interface VoteUpdate {
-  type: 'MULTIPLE_CHOICE' | 'TRUE_FALSE' | 'OPEN_TEXT' | 'SLIDER' | 'PUZZLE';
+  type: 'MULTIPLE_CHOICE' | 'TRUE_FALSE' | 'OPEN_TEXT' | 'SLIDER' | 'PUZZLE' | 'PRIORITY';
   distribution?: Array<{ id: string; text: string; count: number }>;
   wordFrequency?: Record<string, number>;
   avg?: number; min?: number; max?: number;
@@ -55,6 +57,8 @@ export default function LivePage() {
   const [totalParticipants, setTotalParticipants] = useState(0);
   const [leaderboard, setLeaderboard] = useState<any[]>([]);
   const [voteUpdate, setVoteUpdate] = useState<VoteUpdate | null>(null);
+  const [priority, setPriority] = useState<PriorityState | null>(null);
+  const [priorityVoters, setPriorityVoters] = useState<number | undefined>(undefined);
 
   useEffect(() => {
     const socket = connectSocket();
@@ -76,6 +80,8 @@ export default function LivePage() {
       setTotalParticipants(total);
     });
     socket.on('room:vote_update', (data: VoteUpdate) => setVoteUpdate(data));
+    socket.on('priority:state', (p: PriorityState) => { setPriority(p); setPriorityVoters(p.voters); setPhase('priority'); });
+    socket.on('priority:voters', ({ voters }: any) => setPriorityVoters(voters));
     socket.on('game:leaderboard', ({ leaderboard: lb }: any) => {
       setLeaderboard(lb);
       setPhase('leaderboard');
@@ -87,7 +93,7 @@ export default function LivePage() {
 
     return () => {
       ['spectator:joined', 'room:player_joined', 'game:start', 'game:question',
-        'room:answer_count', 'room:vote_update', 'game:leaderboard', 'game:end']
+        'room:answer_count', 'room:vote_update', 'game:leaderboard', 'game:end', 'priority:state', 'priority:voters']
         .forEach(e => socket.off(e));
     };
   }, [pin]);
@@ -99,6 +105,13 @@ export default function LivePage() {
       <p className="text-gray-300 text-xl mb-8">Aguardando o quiz começar…</p>
       <div className="text-brand-400 text-2xl font-bold">{totalParticipants} participante{totalParticipants !== 1 ? 's' : ''}</div>
       <div className="w-10 h-10 border-4 border-brand-400 border-t-transparent rounded-full animate-spin mt-8" />
+    </div>
+  );
+
+  // ── PRIORITIES ───────────────────────────────────────────────────────────
+  if (phase === 'priority' && priority) return (
+    <div className="min-h-screen bg-gray-950 text-white flex flex-col items-center justify-center p-8">
+      <PriorityHostView state={priority} voters={priorityVoters} />
     </div>
   );
 
@@ -208,6 +221,12 @@ export default function LivePage() {
                   );
                 })}
                 <p className="text-gray-500 text-sm text-right">{voteUpdate?.totalAnswers ?? 0} resposta{(voteUpdate?.totalAnswers ?? 0) !== 1 ? 's' : ''}</p>
+              </motion.div>
+            )}
+
+            {q.type === 'PRIORITY' && (
+              <motion.div key="pr" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="w-full">
+                <IdeaCloud freq={voteUpdate?.wordFrequency ?? {}} big />
               </motion.div>
             )}
 

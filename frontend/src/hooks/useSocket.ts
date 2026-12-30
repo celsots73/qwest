@@ -17,15 +17,25 @@ export function useHostSocket(pin: string, maxParticipants = 0) {
       sessionStorage.removeItem(REPLAY_KEY);
       if (from && from !== pin) socket.emit('host:replay', { pin: from, newPin: pin });
     });
-    socket.emit('host:join', { pin, maxParticipants });
+    // entra (e volta a entrar) na sala a cada conexão: se a internet do apresentador piscar, a sessão continua
+    const join = () => socket.emit('host:join', { pin, maxParticipants });
+    socket.on('connect', join);
+    if (socket.connected) join();
 
     socket.on('game:question', (data) => store.setQuestion(data));
     socket.on('game:leaderboard', ({ leaderboard }) => store.setLeaderboard(leaderboard));
     socket.on('game:end', ({ leaderboard }) => { store.setLeaderboard(leaderboard); store.setPhase('podium'); });
     socket.on('host:answer_count', ({ count, total }) => store.setAnswerCount(count, total));
     socket.on('room:player_joined', ({ total }) => store.setTotalParticipants(total));
+    socket.on('room:vote_update', (d) => { if (d?.wordFrequency) store.setWordFrequency(d.wordFrequency); });
+    socket.on('priority:state', (p) => store.setPriority(p));
+    socket.on('priority:voters', ({ voters }) => store.setPriorityVoters(voters));
 
     return () => {
+      socket.off('connect', join);
+      socket.off('room:vote_update');
+      socket.off('priority:state');
+      socket.off('priority:voters');
       socket.off('game:question');
       socket.off('game:leaderboard');
       socket.off('game:end');
@@ -38,8 +48,11 @@ export function useHostSocket(pin: string, maxParticipants = 0) {
   const startQuiz = () => socket.emit('host:start', { pin });
   const nextQuestion = () => socket.emit('host:next', { pin });
   const endQuiz = () => socket.emit('host:end', { pin });
+  const priorityHold = () => socket.emit('host:priority_hold', { pin });
+  const priorityOpen = (clusters?: unknown) => socket.emit('host:priority_open', { pin, clusters });
+  const priorityClose = () => socket.emit('host:priority_close', { pin });
 
-  return { startQuiz, nextQuestion, endQuiz };
+  return { startQuiz, nextQuestion, endQuiz, priorityHold, priorityOpen, priorityClose };
 }
 
 export function usePlayerSocket(
@@ -65,14 +78,17 @@ export function usePlayerSocket(
     socket.on('error', ({ msg }: { msg: string }) => onError?.(msg));
     socket.on('session:deleted', () => onError?.('Esta sessão foi excluída pelo host.'));
     socket.on('game:replay', ({ pin: newPin }: { pin: string }) => onReplay?.(newPin));
+    socket.on('priority:state', (p) => store.setPriority(p));
+    socket.on('priority:voted', ({ ids }) => store.setPriorityVoted(ids));
 
     return () => {
-      ['player:joined', 'game:start', 'game:question', 'player:answer_result', 'game:leaderboard', 'game:end', 'error', 'session:deleted', 'game:replay']
+      ['player:joined', 'game:start', 'game:question', 'player:answer_result', 'game:leaderboard', 'game:end', 'error', 'session:deleted', 'game:replay', 'priority:state', 'priority:voted']
         .forEach(e => socket.off(e));
     };
   }, [pin]);
 
   const submitAnswer = (value: unknown) => socket.emit('player:answer', { value });
+  const submitPriorityVote = (ids: string[]) => socket.emit('player:priority_vote', { ids });
 
-  return { submitAnswer };
+  return { submitAnswer, submitPriorityVote };
 }

@@ -1,4 +1,4 @@
-export type QuestionType = 'MULTIPLE_CHOICE' | 'TRUE_FALSE' | 'OPEN_TEXT' | 'SLIDER' | 'PUZZLE';
+export type QuestionType = 'MULTIPLE_CHOICE' | 'TRUE_FALSE' | 'OPEN_TEXT' | 'SLIDER' | 'PUZZLE' | 'PRIORITY';
 
 export interface QuestionOption {
   id: string;
@@ -72,4 +72,26 @@ export interface AnswerResult {
   comboBonus: number;
   timeBonus: number;
   newStreak: number;
+}
+
+// Prioridades: temas agrupados e votação
+export interface PriorityCluster {
+  id: string;
+  label: string;
+  members: string[];
+  count: number;
+  votes?: number;
+}
+
+export interface PriorityState {
+  questionId: string;
+  stage: 'clustering' | 'review' | 'voting' | 'result';
+  method: 'ia' | 'simples';
+  note: string | null;
+  maxVotes: number;
+  clusters: PriorityCluster[];
+  reviewMs: number | null;
+  voteMs: number | null;
+  voters: number;
+  total: number;
 }

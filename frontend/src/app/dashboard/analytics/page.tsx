@@ -96,13 +96,33 @@ export default function AnalyticsPage() {
                     <span className="text-xs text-gray-500 mr-2">#{i + 1}</span>
                     <span className="text-sm font-medium">{q.text}</span>
                   </div>
-                  {q.type !== 'OPEN_TEXT' && q.type !== 'MULTIPLE_CHOICE' && (
+                  {q.type !== 'OPEN_TEXT' && q.type !== 'MULTIPLE_CHOICE' && q.type !== 'PRIORITY' && (
                     <div className="text-right ml-4 flex-shrink-0">
                       <div className="text-lg font-black text-brand-400">{Math.round(q.accuracy)}%</div>
                       <div className="text-xs text-gray-500">{q.correctCount}/{q.totalAnswers}</div>
                     </div>
                   )}
                 </div>
+
+                {/* Prioridades: ranking dos temas votados */}
+                {q.type === 'PRIORITY' && q.priorityRanking && (
+                  <div className="space-y-2 mb-4">
+                    {q.priorityRanking.map((t: any, j: number) => (
+                      <div key={j}>
+                        <div className="flex justify-between text-sm mb-1">
+                          <span className="font-bold">{j + 1}º {t.label}</span><span className="text-gray-400">{t.votes} voto{t.votes !== 1 ? 's' : ''}</span>
+                        </div>
+                        <div className="h-2 bg-gray-800 rounded-full overflow-hidden">
+                          <div className="h-full rounded-full bg-brand-500" style={{ width: `${(t.votes / Math.max(1, q.priorityRanking[0].votes)) * 100}%` }} />
+                        </div>
+                        <p className="text-xs text-gray-500 mt-1">{t.members.slice(0, 4).join(' · ')}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {q.type === 'PRIORITY' && q.wordFrequency && (
+                  <WordCloud freq={q.wordFrequency} />
+                )}
 
                 {/* Word cloud for OPEN_TEXT */}
                 {q.type === 'OPEN_TEXT' && q.wordFrequency && (
@@ -138,7 +158,7 @@ export default function AnalyticsPage() {
                 )}
 
                 {/* Accuracy bar for quiz questions */}
-                {q.type !== 'OPEN_TEXT' && q.type !== 'MULTIPLE_CHOICE' && q.type !== 'SLIDER' && (
+                {q.type !== 'OPEN_TEXT' && q.type !== 'MULTIPLE_CHOICE' && q.type !== 'SLIDER' && q.type !== 'PRIORITY' && (
                   <>
                     <div className="h-2 bg-gray-800 rounded-full overflow-hidden">
                       <div
