@@ -248,9 +248,20 @@ export function registerEvents(io: Server, socket: Socket) {
     if (state) socket.emit('priority:state', state);
   });
 
-  onRoom('player:join', async ({ pin, nickname, avatar }) => {
+  onRoom('player:join', async ({ pin, nickname, avatar, participantId }) => {
     const room = roomManager.get(pin);
     if (!room) { socket.emit('error', { msg: 'Room not found' }); return; }
+    // Reconnection (Wi-Fi blip, phone screen locked): reattach the same participant, even mid-game
+    if (typeof participantId === 'string' && participantId) {
+      const existing = await prisma.participant.findFirst({ where: { id: participantId, sessionId: room.sessionId } });
+      if (existing) {
+        socket.join(pin);
+        socket.data.participantId = existing.id;
+        socket.data.pin = pin;
+        socket.emit('player:joined', { participant: existing });
+        return;
+      }
+    }
     if (room.status !== 'waiting') { socket.emit('error', { msg: 'Game already started' }); return; }
     if (room.maxParticipants > 0 && room.totalParticipants >= room.maxParticipants) {
       socket.emit('error', { msg: 'Room is full' }); return;

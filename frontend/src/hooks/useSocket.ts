@@ -67,9 +67,21 @@ export function usePlayerSocket(
 
   useEffect(() => {
     store.reset();
-    socket.emit('player:join', { pin, nickname, avatar });
+    // Join on every connection, not once: a join sent while the socket reconnects is lost and the
+    // player would wait forever without showing up for the presenter. After the first join, the
+    // stored participant id makes the server reattach the same player instead of creating another.
+    const pidKey = `qwest_pid_${pin}`;
+    const join = () => {
+      if (socket.recovered) return; // socket.io restored the session and its rooms by itself
+      socket.emit('player:join', { pin, nickname, avatar, participantId: sessionStorage.getItem(pidKey) || undefined });
+    };
+    socket.on('connect', join);
+    if (socket.connected) join();
 
-    socket.on('player:joined', ({ participant }) => store.setMyParticipant(participant));
+    socket.on('player:joined', ({ participant }) => {
+      sessionStorage.setItem(pidKey, participant.id);
+      store.setMyParticipant(participant);
+    });
     socket.on('game:start', () => store.setPhase('waiting'));
     socket.on('game:question', (data) => store.setQuestion(data));
     socket.on('player:answer_result', (r) => store.setAnswerResult(r));
@@ -82,6 +94,7 @@ export function usePlayerSocket(
     socket.on('priority:voted', ({ ids }) => store.setPriorityVoted(ids));
 
     return () => {
+      socket.off('connect', join);
       ['player:joined', 'game:start', 'game:question', 'player:answer_result', 'game:leaderboard', 'game:end', 'error', 'session:deleted', 'game:replay', 'priority:state', 'priority:voted']
         .forEach(e => socket.off(e));
     };
