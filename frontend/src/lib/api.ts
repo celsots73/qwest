@@ -46,6 +46,10 @@ export const sessionApi = {
   create: (quizId: string, mode = 'COMPETITIVE') =>
     api.post('/sessions', { quizId, mode }).then(r => r.data),
   byPin: (pin: string) => api.get(`/sessions/pin/${pin}`).then(r => r.data),
+  currentForQuiz: (quizId: string) =>
+    api.get(`/sessions/quiz/${encodeURIComponent(quizId)}/current`).then(
+      r => r.data as { state: 'open' | 'started' | 'not_started'; pin?: string; quiz: { title: string } },
+    ),
   results: (id: string) => api.get(`/sessions/${id}/results`).then(r => r.data),
   list: () => api.get('/sessions').then(r => r.data),
   remove: (id: string) => api.delete(`/sessions/${id}`),

@@ -1,16 +1,20 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
 import toast from 'react-hot-toast';
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, Loader2 } from 'lucide-react';
 import { sessionApi } from '@/lib/api';
 
 const AVATARS = ['🦊', '🐼', '🦋', '🐯', '🦄', '🐸', '🦁', '🐙', '🦉', '🐨', '🦖', '🐬'];
 
 export default function PlayPage() {
   const router = useRouter();
-  const [step, setStep] = useState<'pin' | 'avatar'>('pin');
+  const [step, setStep] = useState<'pin' | 'avatar' | 'waiting'>('pin');
+  const [quizTitle, setQuizTitle] = useState('');
+  const [waitState, setWaitState] = useState<'loading' | 'not_started' | 'started'>('loading');
+  const pollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pollingRef = useRef(false);
   const [pin, setPin] = useState('');
   const [nickname, setNickname] = useState('');
   const [avatar, setAvatar] = useState(AVATARS[0]);
@@ -29,13 +33,55 @@ export default function PlayPage() {
     }
   };
 
+  // Fixed link /play?quiz=<id>: wait for the presenter to open a room for this quiz, then join it
+  const pollQuiz = async (quizId: string) => {
+    if (!pollingRef.current) return;
+    try {
+      const r = await sessionApi.currentForQuiz(quizId);
+      setQuizTitle(r.quiz.title);
+      if (r.state === 'open' && r.pin) {
+        setPin(r.pin);
+        setStep(prev => (prev === 'waiting' ? 'avatar' : prev));
+        return;
+      }
+      setWaitState(r.state === 'started' ? 'started' : 'not_started');
+    } catch (e: any) {
+      if (e?.response?.status === 404) {
+        toast.error('Link de quiz inválido. Digite o PIN.');
+        setStep('pin');
+        return;
+      }
+      setWaitState(prev => (prev === 'loading' ? 'not_started' : prev));
+    }
+    if (!pollingRef.current) return;
+    pollRef.current = setTimeout(() => pollQuiz(quizId), 4000);
+  };
+
+  const stopPolling = () => {
+    pollingRef.current = false;
+    if (pollRef.current) clearTimeout(pollRef.current);
+    pollRef.current = null;
+  };
+
+  // Declared before the mount effect so its first run cannot cancel the polling that one starts
+  useEffect(() => {
+    if (step !== 'waiting') stopPolling();
+  }, [step]);
+
   // Prefill from ?pin=123456 (QR code on the presenter's slide) and skip straight to the avatar step
   useEffect(() => {
-    const fromUrl = (new URLSearchParams(window.location.search).get('pin') || '').replace(/\D/g, '').slice(0, 6);
+    const params = new URLSearchParams(window.location.search);
+    const fromUrl = (params.get('pin') || '').replace(/\D/g, '').slice(0, 6);
+    const quizId = (params.get('quiz') || '').trim();
     if (fromUrl.length === 6) {
       setPin(fromUrl);
       checkPin(fromUrl);
+    } else if (quizId) {
+      setStep('waiting');
+      pollingRef.current = true;
+      pollQuiz(quizId);
     }
+    return stopPolling;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -58,6 +104,31 @@ export default function PlayPage() {
         </div>
 
         <AnimatePresence mode="wait">
+          {step === 'waiting' && (
+            <motion.div
+              key="waiting"
+              initial={{ opacity: 0, y: 16 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -16 }}
+              className="space-y-6 text-center"
+            >
+              <div className="card space-y-3">
+                {quizTitle && <p className="font-display font-bold text-lg leading-snug">{quizTitle}</p>}
+                <Loader2 className="w-6 h-6 animate-spin text-brand-400 mx-auto" />
+                <p className="text-gray-400 text-sm">
+                  {waitState === 'started'
+                    ? 'Esta rodada já começou. Fique nesta tela: você entra sozinho quando a próxima abrir.'
+                    : waitState === 'not_started'
+                      ? 'O quiz ainda não está aberto. Fique nesta tela: você entra sozinho quando o professor abrir.'
+                      : 'Procurando o quiz…'}
+                </p>
+              </div>
+              <button onClick={() => setStep('pin')} className="btn-ghost w-full py-3 text-sm">
+                Tenho um PIN
+              </button>
+            </motion.div>
+          )}
+
           {step === 'pin' && (
             <motion.div
               key="pin"
