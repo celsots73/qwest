@@ -26,7 +26,15 @@ export function useHostSocket(pin: string, maxParticipants = 0) {
     socket.on('game:leaderboard', ({ leaderboard }) => store.setLeaderboard(leaderboard));
     socket.on('game:end', ({ leaderboard }) => { store.setLeaderboard(leaderboard); store.setPhase('podium'); });
     socket.on('host:answer_count', ({ count, total }) => store.setAnswerCount(count, total));
-    socket.on('room:player_joined', ({ total }) => store.setTotalParticipants(total));
+    socket.on('room:player_joined', ({ participant, total }) => {
+      store.setTotalParticipants(total);
+      if (participant) store.addLobbyPlayer(participant);
+    });
+    socket.on('host:joined', ({ session }) => {
+      const list = (session?.participants ?? []).map((p: any) => ({ id: p.id, nickname: p.nickname, avatar: p.avatar }));
+      store.setLobbyPlayers(list);
+      store.setTotalParticipants(list.length);
+    });
     socket.on('room:vote_update', (d) => { if (d?.wordFrequency) store.setWordFrequency(d.wordFrequency); });
     socket.on('priority:state', (p) => store.setPriority(p));
     socket.on('priority:voters', ({ voters }) => store.setPriorityVoters(voters));

@@ -212,6 +212,28 @@ function armTimer(io: Server, pin: string, timeLimit: number) {
   timers.set(pin, setTimeout(expire, Math.max(0, startedAt + timeLimit * 1000 - Date.now())));
 }
 
+// A player who arrives (or comes back) mid-game sees what everyone sees now: the open question with
+// the time that is left, or the Prioridades stage. Points use the same clock as everyone else
+// (time since the question opened), so arriving late neither helps nor hurts beyond the time lost.
+const MIN_LATE_SECONDS = 3;
+async function sendCurrentState(socket: Socket, pin: string, participantId: string) {
+  const room = roomManager.get(pin);
+  if (!room) return;
+  if (room.status === 'active') {
+    const session = await getSessionByPin(pin);
+    const question = session?.quiz.questions[room.currentQ];
+    if (!session || !question) return;
+    const left = Math.floor((question.timeLimit * 1000 - (Date.now() - room.questionStartedAt)) / 1000);
+    const answered = await prisma.answer.findUnique({ where: { participantId_questionId: { participantId, questionId: question.id } } });
+    if (left >= MIN_LATE_SECONDS && !answered) {
+      socket.emit('game:question', { index: room.currentQ, total: session.quiz.questions.length, question: stripCorrectAnswers(question), timeLimit: left });
+    }
+    return;
+  }
+  const state = publicPriority(pin);
+  if (state) socket.emit('priority:state', state);
+}
+
 export function registerEvents(io: Server, socket: Socket) {
   function onRoom(event: string, handler: (data: any, receivedAt: number) => Promise<void>, player = false) {
     socket.on(event, (data: any = {}) => {
@@ -268,11 +290,13 @@ export function registerEvents(io: Server, socket: Socket) {
         socket.data.participantId = existing.id;
         socket.data.pin = pin;
         socket.emit('player:joined', { participant: existing, late: room.status !== 'waiting' });
+        await sendCurrentState(socket, pin, existing.id);
         return;
       }
     }
     // Latecomers (online class: someone always arrives late or drops) join mid-game and answer
-    // from the next question on. Only a finished game refuses new players.
+    // right away: the open question if enough time is left, else the next one. Only a finished game
+    // refuses new players.
     if (room.status === 'finished') { socket.emit('error', { msg: 'Game already ended' }); return; }
     if (room.maxParticipants > 0 && room.totalParticipants >= room.maxParticipants) {
       socket.emit('error', { msg: 'Room is full' }); return;
@@ -289,6 +313,7 @@ export function registerEvents(io: Server, socket: Socket) {
     socket.data.pin = pin;
     roomManager.update(pin, { totalParticipants: room.totalParticipants + 1 });
     socket.emit('player:joined', { participant, late: room.status !== 'waiting' });
+    await sendCurrentState(socket, pin, participant.id);
     io.to(pin).emit('room:player_joined', { participant: { id: participant.id, nickname, avatar }, total: room.totalParticipants });
   });
 
