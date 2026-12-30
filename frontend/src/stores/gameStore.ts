@@ -15,6 +15,7 @@ interface GameState {
   priority: PriorityState | null;
   priorityVoted: string[] | null;
   priorityVoters: number | null;
+  joinedLate: boolean; // player entered after the presenter started
 
   setPhase: (p: GamePhase) => void;
   setQuestion: (q: GameQuestion) => void;
@@ -27,6 +28,7 @@ interface GameState {
   setPriority: (p: PriorityState) => void;
   setPriorityVoted: (ids: string[]) => void;
   setPriorityVoters: (n: number) => void;
+  setJoinedLate: (v: boolean) => void;
   reset: () => void;
 }
 
@@ -42,6 +44,7 @@ export const useGameStore = create<GameState>((set) => ({
   priority: null,
   priorityVoted: null,
   priorityVoters: null,
+  joinedLate: false,
 
   setPhase: (phase) => set({ phase }),
   setQuestion: (q) => set({ currentQuestion: q, phase: 'question', answerResult: null, wordFrequency: {}, priority: null, priorityVoted: null, priorityVoters: null }),
@@ -59,5 +62,6 @@ export const useGameStore = create<GameState>((set) => ({
   })),
   setPriorityVoted: (ids) => set({ priorityVoted: ids }),
   setPriorityVoters: (n) => set({ priorityVoters: n }),
-  reset: () => set({ phase: 'idle', currentQuestion: null, answerResult: null, leaderboard: [], myParticipant: null, answerCount: 0, wordFrequency: {}, priority: null, priorityVoted: null, priorityVoters: null }),
+  setJoinedLate: (joinedLate) => set({ joinedLate }),
+  reset: () => set({ phase: 'idle', currentQuestion: null, answerResult: null, leaderboard: [], myParticipant: null, answerCount: 0, wordFrequency: {}, priority: null, priorityVoted: null, priorityVoters: null, joinedLate: false }),
 }));

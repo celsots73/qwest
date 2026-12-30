@@ -78,9 +78,10 @@ export function usePlayerSocket(
     socket.on('connect', join);
     if (socket.connected) join();
 
-    socket.on('player:joined', ({ participant }) => {
+    socket.on('player:joined', ({ participant, late }) => {
       sessionStorage.setItem(pidKey, participant.id);
       store.setMyParticipant(participant);
+      store.setJoinedLate(!!late);
     });
     socket.on('game:start', () => store.setPhase('waiting'));
     socket.on('game:question', (data) => store.setQuestion(data));
