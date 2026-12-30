@@ -21,7 +21,9 @@ export default function LoginPage() {
   const onSubmit = async (data: F) => {
     try {
       await login(data.email, data.password);
-      router.push('/dashboard');
+      // ?next=/caminho volta para onde o apresentador estava (só caminhos internos)
+      const next = new URLSearchParams(window.location.search).get('next') || '';
+      router.push(next.startsWith('/') && !next.startsWith('//') ? next : '/dashboard');
     } catch {
       toast.error('E-mail ou senha incorretos');
     }
