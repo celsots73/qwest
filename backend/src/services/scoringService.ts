@@ -75,6 +75,9 @@ export function isAnswerCorrect(
     case 'SLIDER': {
       return null; // poll mode — records value, no correct/wrong
     }
+    case 'PRIORITY': {
+      return null; // ideias do grupo + votação, sem certo/errado
+    }
     case 'PUZZLE': {
       // stored order IS the correct order — isCorrect not used
       const correct = options.map(o => o.id);

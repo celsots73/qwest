@@ -65,6 +65,7 @@ enum QuestionType {
   OPEN_TEXT
   SLIDER
   PUZZLE
+  PRIORITY
 }
 
 model QuizSession {
@@ -82,7 +83,8 @@ model QuizSession {
   hostId String
   host   User   @relation(fields: [hostId], references: [id])
 
-  participants Participant[]
+  participants   Participant[]
+  priorityRounds PriorityRound[]
 }
 
 enum SessionStatus {
@@ -126,4 +128,20 @@ model Answer {
   question      Question    @relation(fields: [questionId], references: [id])
 
   @@unique([participantId, questionId])
+}
+
+// Resultado de uma pergunta PRIORITY (nuvem -> agrupamento -> votação).
+// Tabela nova e independente: não altera nenhuma coluna existente.
+model PriorityRound {
+  id         String   @id @default(cuid())
+  questionId String
+  method     String   // "ia" | "simples"
+  clusters   Json     // [{ id, label, members: string[], votes }]
+  totalVoters Int     @default(0)
+  createdAt  DateTime @default(now())
+
+  sessionId String
+  session   QuizSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, questionId])
 }

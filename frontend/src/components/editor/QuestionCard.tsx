@@ -11,7 +11,7 @@ interface Props {
 }
 
 const TYPE_LABELS: Record<string, string> = {
-  MULTIPLE_CHOICE: 'Múltipla escolha', TRUE_FALSE: 'V ou F', OPEN_TEXT: 'Aberta', SLIDER: 'Slider', PUZZLE: 'Puzzle',
+  MULTIPLE_CHOICE: 'Múltipla escolha', TRUE_FALSE: 'V ou F', OPEN_TEXT: 'Aberta', SLIDER: 'Slider', PUZZLE: 'Puzzle', PRIORITY: 'Prioridades',
 };
 
 const OPT_COLORS = ['bg-red-500', 'bg-blue-500', 'bg-yellow-500', 'bg-green-500', 'bg-pink-500', 'bg-cyan-500'];
@@ -137,6 +137,10 @@ export default function QuestionCard({ question, index, onChange, onRemove }: Pr
 
       {question.type === 'OPEN_TEXT' && (
         <p className="text-xs text-blue-400">Enquete de palavra — os respondentes digitam uma palavra livre. Aparece como nuvem de palavras no dashboard.</p>
+      )}
+
+      {question.type === 'PRIORITY' && (
+        <p className="text-xs text-blue-400">Prioridades — cada pessoa envia até 3 ideias curtas e a nuvem se forma na tela. Ao fechar, as ideias são agrupadas por sentido em temas e a votação abre sozinha em 15 s (você pode pausar para ajustar). Cada pessoa escolhe até 3 temas e a tela mostra o ranking. Não vale pontos.</p>
       )}
 
       {question.type === 'SLIDER' && (

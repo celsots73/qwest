@@ -28,6 +28,7 @@ export async function buildCsvData(sessionId: string): Promise<string> {
       ...questions.map(q => {
         const a = answersByQ[q.id];
         if (!a) return 'Sem resposta';
+        if ((q as any).type === 'PRIORITY') return 'Enviou ideias';
         return a.isCorrect ? `Correto (${a.pointsEarned}pts)` : 'Errado';
       }),
     ].join(',');
@@ -42,6 +43,7 @@ export async function getAnalytics(sessionId: string) {
     include: {
       quiz: { include: { questions: true } },
       participants: { include: { answers: true } },
+      priorityRounds: true,
     },
   });
   if (!session) throw new Error('Session not found');
@@ -60,6 +62,20 @@ export async function getAnalytics(sessionId: string) {
         const word = String(a.value ?? '').toLowerCase().trim();
         if (word) wordFrequency[word] = (wordFrequency[word] || 0) + 1;
       }
+    }
+
+    let priorityRanking: Array<{ label: string; votes: number; members: string[] }> | undefined;
+    if (type === 'PRIORITY') {
+      wordFrequency = {};
+      for (const a of answers) {
+        const items = Array.isArray(a.value) ? a.value : [a.value];
+        for (const item of items) {
+          const phrase = String(item ?? '').toLowerCase().trim();
+          if (phrase) wordFrequency[phrase] = (wordFrequency[phrase] || 0) + 1;
+        }
+      }
+      const round = session.priorityRounds.find(r => r.questionId === q.id);
+      if (round) priorityRanking = (round.clusters as any[]).map(c => ({ label: c.label, votes: c.votes ?? 0, members: c.members ?? [] }));
     }
 
     let sliderStats: { avg: number; min: number; max: number } | undefined;
@@ -97,6 +113,7 @@ export async function getAnalytics(sessionId: string) {
       wordFrequency,
       optionFrequency,
       sliderStats,
+      priorityRanking,
     };
   });
 

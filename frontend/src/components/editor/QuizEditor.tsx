@@ -25,10 +25,11 @@ const QUESTION_TYPES: { type: QuestionType; label: string; emoji: string }[] = [
   { type: 'OPEN_TEXT', label: 'Resposta aberta', emoji: '✍️' },
   { type: 'SLIDER', label: 'Slider numérico', emoji: '🎚️' },
   { type: 'PUZZLE', label: 'Ordenar sequência', emoji: '🧩' },
+  { type: 'PRIORITY', label: 'Prioridades (ideias + votação)', emoji: '🎯' },
 ];
 
 function newQuestion(type: QuestionType, order: number): Question {
-  const base = { id: crypto.randomUUID(), type, text: '', mediaUrl: null, timeLimit: 30, pointsBase: 1000, order };
+  const base = { id: crypto.randomUUID(), type, text: '', mediaUrl: null, timeLimit: type === 'PRIORITY' ? 90 : 30, pointsBase: 1000, order };
   if (type === 'TRUE_FALSE') return { ...base, options: [
     { id: 'true', text: 'Verdadeiro', isCorrect: false },
     { id: 'false', text: 'Falso', isCorrect: false },

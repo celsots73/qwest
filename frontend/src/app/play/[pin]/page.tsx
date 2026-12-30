@@ -9,6 +9,7 @@ import Leaderboard from '@/components/game/Leaderboard';
 import Podium from '@/components/game/Podium';
 import AnswerResult from '@/components/game/AnswerResult';
 import clsx from 'clsx';
+import { PriorityPlayerView, PriorityIdeasInput } from '@/components/game/Priority';
 
 const OPT_CLASSES = ['opt-0', 'opt-1', 'opt-2', 'opt-3', 'opt-4', 'opt-5'];
 const OPT_SHAPES = ['◆', '●', '▲', '■', '★', '♥'];
@@ -21,6 +22,8 @@ export default function PlayerGamePage() {
   const [selectedValue, setSelectedValue] = useState<unknown>(null);
   const [selectedMultiple, setSelectedMultiple] = useState<string[]>([]);
   const selectedMultipleRef = useRef<string[]>([]);
+  const ideasRef = useRef<string[]>([]);
+  const openTextRef = useRef('');
   const [sliderVal, setSliderVal] = useState(50);
   const [openText, setOpenText] = useState('');
   const [puzzleOrder, setPuzzleOrder] = useState<string[]>([]);
@@ -29,12 +32,17 @@ export default function PlayerGamePage() {
   const nickname = typeof window !== 'undefined' ? (sessionStorage.getItem('qwest_nickname') || 'Jogador') : 'Jogador';
   const avatar = typeof window !== 'undefined' ? (sessionStorage.getItem('qwest_avatar') || '🦊') : '🦊';
 
-  const { submitAnswer } = usePlayerSocket(pin, nickname, avatar, setSocketError, newPin => router.replace(`/play/${newPin}`));
+  const { submitAnswer, submitPriorityVote } = usePlayerSocket(pin, nickname, avatar, setSocketError, newPin => router.replace(`/play/${newPin}`));
 
   const { remaining, pct } = useTimer(
     store.currentQuestion?.timeLimit ?? 30,
     () => {
       if (!answered && store.phase === 'question') {
+        if (store.currentQuestion?.question.type === 'PRIORITY') {
+          const pending = [...ideasRef.current, openTextRef.current.trim()].filter(Boolean);
+          if (pending.length) handleSubmit(pending);
+          return;
+        }
         const multi = selectedMultipleRef.current;
         handleSubmit(multi.length > 0 ? multi : null);
       }
@@ -48,6 +56,8 @@ export default function PlayerGamePage() {
       setSelectedMultiple([]);
       selectedMultipleRef.current = [];
       setOpenText('');
+      ideasRef.current = [];
+      openTextRef.current = '';
       if (store.currentQuestion?.question.options) {
         // shuffle puzzle options so the player has to actually arrange them
         const ids = store.currentQuestion.question.options.map(o => o.id);
@@ -101,6 +111,12 @@ export default function PlayerGamePage() {
       <h2 className="text-2xl font-black text-white">Ranking</h2>
       <Leaderboard entries={store.leaderboard} highlightId={store.myParticipant?.id} />
       <p className="text-gray-400 text-sm">Aguardando próxima pergunta…</p>
+    </div>
+  );
+
+  if (store.phase === 'priority' && store.priority) return (
+    <div className="min-h-screen bg-gray-950 text-white flex flex-col">
+      <PriorityPlayerView state={store.priority} voted={store.priorityVoted} onVote={submitPriorityVote} />
     </div>
   );
 
@@ -221,6 +237,14 @@ export default function PlayerGamePage() {
                     Confirmar
                   </button>
                 </div>
+              )}
+
+              {/* Prioridades: até 3 ideias curtas */}
+              {q.question.type === 'PRIORITY' && (
+                <PriorityIdeasInput
+                  onChange={(ideas, draft) => { ideasRef.current = ideas; openTextRef.current = draft; }}
+                  onSubmit={handleSubmit}
+                />
               )}
 
               {/* Slider */}
