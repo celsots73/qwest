@@ -97,12 +97,32 @@ function PresentPage() {
       <p className="text-gray-300 mb-2 text-lg">Compartilhe este PIN com os participantes</p>
       <p className="text-gray-500 mb-8 text-sm break-all">ou acesse: <strong>mentorderesultados.facilities-insight.com.br/quiz</strong></p>
 
-      <div className="flex items-center gap-3 bg-white/10 rounded-2xl px-6 py-3 mb-10">
+      <p className="inline-flex items-center gap-2 text-emerald-300 text-sm font-semibold mb-4">
+        <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+        Sala aberta · aguardando participantes. A partida só começa quando você clicar em Iniciar.
+      </p>
+
+      <div className="flex items-center gap-3 bg-white/10 rounded-2xl px-6 py-3 mb-4">
         <Users className="w-5 h-5 text-brand-400" />
         <span className="font-semibold">{store.totalParticipants} participante{store.totalParticipants !== 1 ? 's' : ''}</span>
       </div>
 
-      <button onClick={startQuiz} className="btn-primary text-xl px-12 py-5">
+      {store.lobbyPlayers.length > 0 && (
+        <div className="flex flex-wrap justify-center gap-2 max-w-2xl mb-8">
+          {store.lobbyPlayers.map(p => (
+            <span key={p.id} className="bg-white/10 rounded-full px-3 py-1 text-sm">{p.avatar} {p.nickname}</span>
+          ))}
+        </div>
+      )}
+      {store.lobbyPlayers.length === 0 && <div className="mb-8" />}
+
+      <button
+        onClick={() => {
+          if (store.totalParticipants === 0 && !window.confirm('Ninguém entrou ainda. Iniciar mesmo assim? Quem entrar depois responde a partir da pergunta em andamento.')) return;
+          startQuiz();
+        }}
+        className="btn-primary text-xl px-12 py-5"
+      >
         🚀 Iniciar Quiz
       </button>
 

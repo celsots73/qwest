@@ -33,18 +33,25 @@ export default function PlayPage() {
     }
   };
 
-  // Fixed link /play?quiz=<id>: wait for the presenter to open a room for this quiz, then join it
+  // Fixed link /play?quiz=<id>: the student fills in name and avatar right away, while we look for
+  // the presenter's room in the background. Once they are ready and a room is open, they go straight in.
+  const readyRef = useRef(false); // name and avatar done, waiting for the room
   const pollQuiz = async (quizId: string) => {
     if (!pollingRef.current) return;
     try {
       const r = await sessionApi.currentForQuiz(quizId);
       setQuizTitle(r.quiz.title);
       if (r.state === 'open' && r.pin) {
-        setPin(r.pin);
-        setStep(prev => (prev === 'waiting' ? 'avatar' : prev));
-        return;
+        setPin(r.pin); // keeps following the newest room until the student enters
+        if (readyRef.current) {
+          stopPolling();
+          router.push(`/play/${r.pin}`);
+          return;
+        }
+      } else {
+        setPin('');
       }
-      setWaitState(r.state === 'started' ? 'started' : 'not_started');
+      setWaitState('not_started');
     } catch (e: any) {
       if (e?.response?.status === 404) {
         toast.error('Link de quiz inválido. Digite o PIN.');
@@ -54,7 +61,7 @@ export default function PlayPage() {
       setWaitState(prev => (prev === 'loading' ? 'not_started' : prev));
     }
     if (!pollingRef.current) return;
-    pollRef.current = setTimeout(() => pollQuiz(quizId), 4000);
+    pollRef.current = setTimeout(() => pollQuiz(quizId), 3000);
   };
 
   const stopPolling = () => {
@@ -65,7 +72,7 @@ export default function PlayPage() {
 
   // Declared before the mount effect so its first run cannot cancel the polling that one starts
   useEffect(() => {
-    if (step !== 'waiting') stopPolling();
+    if (step === 'pin') { stopPolling(); readyRef.current = false; }
   }, [step]);
 
   // Prefill from ?pin=123456 (QR code on the presenter's slide) and skip straight to the avatar step
@@ -77,7 +84,7 @@ export default function PlayPage() {
       setPin(fromUrl);
       checkPin(fromUrl);
     } else if (quizId) {
-      setStep('waiting');
+      setStep('avatar');
       pollingRef.current = true;
       pollQuiz(quizId);
     }
@@ -89,6 +96,13 @@ export default function PlayPage() {
     if (!nickname.trim()) return toast.error('Escolha um apelido');
     sessionStorage.setItem('qwest_nickname', nickname);
     sessionStorage.setItem('qwest_avatar', avatar);
+    if (pollingRef.current && !pin) {
+      // Room not open yet: wait here and enter by ourselves when the presenter opens it
+      readyRef.current = true;
+      setStep('waiting');
+      return;
+    }
+    stopPolling();
     router.push(`/play/${pin}`);
   };
 
@@ -116,11 +130,9 @@ export default function PlayPage() {
                 {quizTitle && <p className="font-display font-bold text-lg leading-snug">{quizTitle}</p>}
                 <Loader2 className="w-6 h-6 animate-spin text-brand-400 mx-auto" />
                 <p className="text-gray-400 text-sm">
-                  {waitState === 'started'
-                    ? 'Esta rodada já começou. Fique nesta tela: você entra sozinho quando a próxima abrir.'
-                    : waitState === 'not_started'
-                      ? 'O quiz ainda não está aberto. Fique nesta tela: você entra sozinho quando o professor abrir.'
-                      : 'Procurando o quiz…'}
+                  {waitState === 'loading'
+                    ? 'Procurando o quiz…'
+                    : `Pronto, ${nickname || 'você'}! A sala ainda não abriu. Fique nesta tela: você entra sozinho quando o professor abrir.`}
                 </p>
               </div>
               <button onClick={() => setStep('pin')} className="btn-ghost w-full py-3 text-sm">
@@ -161,6 +173,7 @@ export default function PlayPage() {
               exit={{ opacity: 0, y: -16 }}
               className="space-y-6"
             >
+              {quizTitle && <p className="text-center font-display font-bold text-lg leading-snug">{quizTitle}</p>}
               <div className="card">
                 <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-3">Escolha seu avatar</p>
                 <div className="grid grid-cols-6 gap-2">
