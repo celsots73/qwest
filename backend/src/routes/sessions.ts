@@ -37,6 +37,36 @@ router.get('/pin/:pin', async (req, res) => {
   res.json({ id: session.id, pin: session.pin, status: session.status, quiz: { title: session.quiz.title } });
 });
 
+// Find the open room of a quiz (public — fixed link /play?quiz=<id> on the presenter's slide).
+// Returns only what a participant needs to join: never questions, answers or owner data.
+router.get('/quiz/:quizId/current', async (req, res) => {
+  const { quizId } = req.params;
+  if (!/^[a-z0-9]{10,40}$/i.test(quizId)) return res.status(404).json({ error: 'Quiz not found' });
+
+  const quiz = await prisma.quiz.findUnique({ where: { id: quizId }, select: { title: true } });
+  if (!quiz) return res.status(404).json({ error: 'Quiz not found' });
+
+  const sessions = await prisma.quizSession.findMany({
+    where: { quizId, status: { not: 'FINISHED' }, mode: { not: 'SELF_PACED' } },
+    orderBy: { createdAt: 'desc' },
+    select: { pin: true },
+    take: 50,
+  });
+
+  // A room exists only while the presenter screen is open; DB rows alone may be abandoned sessions.
+  // With several open rooms, the newest one wins.
+  let started = false;
+  for (const { pin } of sessions) {
+    const room = roomManager.get(pin);
+    if (!room) continue;
+    if (room.status === 'waiting') {
+      return res.json({ state: 'open', pin, quiz: { title: quiz.title } });
+    }
+    if (room.status !== 'finished') started = true;
+  }
+  res.json({ state: started ? 'started' : 'not_started', quiz: { title: quiz.title } });
+});
+
 // Get session results (host only)
 router.get('/:id/results', requireAuth, async (req: AuthRequest, res) => {
   const session = await prisma.quizSession.findFirst({

@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
 import toast from 'react-hot-toast';
-import { Plus, Play, Pencil, Trash2, Copy, LogOut, BarChart3, ShieldCheck } from 'lucide-react';
+import { Plus, Play, Pencil, Trash2, Copy, Link2, LogOut, BarChart3, ShieldCheck } from 'lucide-react';
 import { useAuthStore } from '@/stores/authStore';
 import { quizApi, sessionApi } from '@/lib/api';
 import { Quiz } from '@/types';
@@ -19,6 +19,17 @@ export default function DashboardPage() {
   const [showAllSessions, setShowAllSessions] = useState(false);
 
   useEffect(() => { if (!user) router.replace('/login'); }, [user]);
+
+  // Fixed link per quiz: students open it and join whichever room the presenter opens with "Jogar"
+  const copyDirectLink = async (quizId: string) => {
+    const url = `https://mentorderesultados.facilities-insight.com.br/quiz?quiz=${quizId}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      toast.success('Link direto copiado');
+    } catch {
+      window.prompt('Copie o link direto:', url);
+    }
+  };
 
   const { data: quizzes = [], isLoading } = useQuery<Quiz[]>({
     queryKey: ['quizzes'],
@@ -165,6 +176,13 @@ export default function DashboardPage() {
                     <Play className="w-3.5 h-3.5" /> Jogar
                   </button>
                 )}
+                <button
+                  onClick={() => copyDirectLink(quiz.id)}
+                  title="Copiar link direto (QR Code do slide)"
+                  className="btn-ghost py-2 px-3 text-sm"
+                >
+                  <Link2 className="w-4 h-4" />
+                </button>
                 <Link href={`/quiz/${quiz.id}/edit`} className="btn-ghost py-2 px-3 text-sm">
                   <Pencil className="w-4 h-4" />
                 </Link>
