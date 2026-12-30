@@ -98,7 +98,11 @@ export default function PlayerGamePage() {
         {socketError === 'Room is full' ? 'Sala cheia!' : 'Erro ao entrar'}
       </h2>
       <p className="text-gray-400 mb-6">
-        {socketError === 'Room is full' ? 'O número máximo de participantes foi atingido.' : socketError}
+        {({
+          'Room is full': 'O número máximo de participantes foi atingido.',
+          'Room not found': 'Esta sala não está aberta. Confira o link ou o PIN com o apresentador.',
+          'Game already ended': 'Esta partida já terminou.',
+        } as Record<string, string>)[socketError] ?? socketError}
       </p>
       <button onClick={() => router.back()} className="btn-primary">Voltar</button>
     </div>
