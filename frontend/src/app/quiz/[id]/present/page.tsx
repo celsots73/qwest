@@ -58,7 +58,7 @@ export default function PresentPage() {
     <div className="min-h-screen bg-gradient-to-br from-brand-900 via-gray-950 to-pink-950 flex flex-col items-center justify-center text-white text-center p-6">
       <div className="text-7xl font-black tracking-widest mb-4 text-white drop-shadow-xl">{pin}</div>
       <p className="text-gray-300 mb-2 text-lg">Compartilhe este PIN com os participantes</p>
-      <p className="text-gray-500 mb-8 text-sm">ou acesse: <strong>qwest.app/play</strong></p>
+      <p className="text-gray-500 mb-8 text-sm break-all">ou acesse: <strong>mentorderesultados.facilities-insight.com.br/quiz</strong></p>
 
       <div className="flex items-center gap-3 bg-white/10 rounded-2xl px-6 py-3 mb-10">
         <Users className="w-5 h-5 text-brand-400" />
