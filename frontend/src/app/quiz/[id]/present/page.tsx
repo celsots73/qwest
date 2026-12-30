@@ -14,7 +14,43 @@ import Link from 'next/link';
 import { connectSocket } from '@/lib/socket';
 import { WordCloud, PriorityHostView } from '@/components/game/Priority';
 
-export default function PresentPage() {
+// Link direto do apresentador: /quiz/<id>/present sem PIN abre uma sala nova e segue para o lobby
+function OpenRoom({ quizId }: { quizId: string }) {
+  const router = useRouter();
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!localStorage.getItem('qwest_token')) {
+      router.replace(`/login?next=${encodeURIComponent(`/quiz/${quizId}/present`)}`);
+      return;
+    }
+    let done = false;
+    sessionApi.create(quizId)
+      .then(session => { if (!done) router.replace(`/quiz/${quizId}/present?session=${session.id}&pin=${session.pin}&max=0`); })
+      .catch(() => setFailed(true));
+    return () => { done = true; };
+  }, [quizId]);
+  return (
+    <div className="min-h-screen bg-gray-950 flex flex-col items-center justify-center gap-4 text-white p-6 text-center">
+      {failed ? (
+        <>
+          <p className="text-gray-300">Não foi possível abrir a sala deste quiz.</p>
+          <Link href="/dashboard" className="btn-primary">Ir para o painel</Link>
+        </>
+      ) : (
+        <p className="text-gray-300">Abrindo a sala do quiz…</p>
+      )}
+    </div>
+  );
+}
+
+export default function PresentRoute() {
+  const sp = useSearchParams();
+  const { id } = useParams<{ id: string }>();
+  if (!sp.get('pin')) return <OpenRoom quizId={id} />;
+  return <PresentPage />;
+}
+
+function PresentPage() {
   const sp = useSearchParams();
   const pin = sp.get('pin') || '';
   const maxParticipants = Number(sp.get('max') || '0');
